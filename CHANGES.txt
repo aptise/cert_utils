@@ -1,5 +1,8 @@
-Unreleased
+1.5.0
     - Py3.15 added to test matrix
+    - Fixed a bug where the JWK algorithm for EC curves incorrectly defaulted to `ES256`
+      regardless of the utilized curve's size. The inner JWK payload was correct, but the
+      code to update the signed request was commented out.
 
 1.4.0
     - Add cert_info --version diagnostics on stderr: library version, Python

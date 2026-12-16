@@ -74,7 +74,7 @@ class _mixin_mapping(object):
 # see https://community.letsencrypt.org/t/issuing-for-common-rsa-key-sizes-only/133839
 # see https://letsencrypt.org/docs/integration-guide/
 ALLOWED_BITS_RSA = [2048, 3072, 4096]
-ALLOWED_CURVES_ECDSA = ["P-256", "P-384"]
+ALLOWED_CURVES_ECDSA = ["P-256", "P-384", "P-521"]
 
 
 class KeyTechnology(_mixin_mapping):
@@ -92,6 +92,7 @@ class KeyTechnology(_mixin_mapping):
     RSA_4096 = 13
     EC_P256 = 24
     EC_P384 = 25
+    EC_P521 = 26
 
     _mapping = {
         1: "RSA",
@@ -101,6 +102,7 @@ class KeyTechnology(_mixin_mapping):
         13: "RSA_4096",
         24: "EC_P256",
         25: "EC_P384",
+        26: "EC_P521",
     }
 
     @classmethod
@@ -114,12 +116,14 @@ class KeyTechnology(_mixin_mapping):
                 kwargs["rsa_bits"] = 3072
             elif id_ == cls.RSA_4096:
                 kwargs["rsa_bits"] = 4096
-        elif id_ in (cls.EC, cls.EC_P256, cls.EC_P384):
+        elif id_ in (cls.EC, cls.EC_P256, cls.EC_P384, cls.EC_P521):
             kwargs["key_technology_id"] = KeyTechnologyEnum.EC
             if id_ == cls.EC_P256:
                 kwargs["ec_curve"] = "P-256"
             elif id_ == cls.EC_P384:
                 kwargs["ec_curve"] = "P-384"
+            elif id_ == cls.EC_P521:
+                kwargs["ec_curve"] = "P-521"
         else:
             raise ValueError("unknown id: %s" % id_)
         return kwargs
@@ -135,6 +139,7 @@ class KeyTechnologyEnum(Enum):
     RSA_4096 = KeyTechnology.RSA_4096
     EC_P256 = KeyTechnology.EC_P256
     EC_P384 = KeyTechnology.EC_P384
+    EC_P521 = KeyTechnology.EC_P521
 
 
 class NewKeyArgs(TypedDict, total=False):
@@ -142,7 +147,7 @@ class NewKeyArgs(TypedDict, total=False):
         Literal[KeyTechnologyEnum.RSA, KeyTechnologyEnum.EC], Literal[1, 2]
     ]
     rsa_bits: Optional[Literal[2048, 3072, 4096]]
-    ec_curve: Optional[Literal["P-256", "P-384"]]
+    ec_curve: Optional[Literal["P-256", "P-384", "P-521"]]
 
 
 class CertificateData(TypedDict):

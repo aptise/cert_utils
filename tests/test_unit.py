@@ -1544,6 +1544,8 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
         self.assertIn("-----BEGIN EC PRIVATE KEY-----", key_pem)
         key_pem = cert_utils.new_key_ec(curve="P-384")
         self.assertIn("-----BEGIN EC PRIVATE KEY-----", key_pem)
+        key_pem = cert_utils.new_key_ec(curve="P-521")
+        self.assertIn("-----BEGIN EC PRIVATE KEY-----", key_pem)
 
         # test invalid bits
         with self.assertRaises(ValueError) as cm:

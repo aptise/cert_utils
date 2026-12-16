@@ -2052,13 +2052,13 @@ def new_account_key(
     key_technology_id: Union[
         Literal[KeyTechnologyEnum.RSA, KeyTechnologyEnum.EC], Literal[1, 2]
     ] = KeyTechnologyEnum.RSA,
-    rsa_bits: Optional[Literal[2048, 3072, 4096]] = 2048,
-    ec_curve: Optional[Literal["P-256", "P-384"]] = "P-256",
+    rsa_bits: Optional[Literal[2048, 3072, 4096]] = 3072,
+    ec_curve: Optional[Literal["P-256", "P-384", "P-521"]] = "P-384",
 ) -> str:
     """
     :param int key_technology_id: Key Technology type. Default: KeyTechnology.RSA
-    :param int rsa_bits: number of bits. default 2048
-    :param str ec_curve: default "P-256"
+    :param int rsa_bits: number of bits. default 3072
+    :param str ec_curve: default "P-384"
     :returns: AccountKey in PEM format
     :rtype: str
     """
@@ -2082,13 +2082,15 @@ def new_private_key(
     key_technology_id: Union[
         Literal[KeyTechnologyEnum.RSA, KeyTechnologyEnum.EC], Literal[1, 2]
     ],
-    rsa_bits: Optional[Union[Literal[2048], Literal[3072], Literal[4096]]] = 2048,
-    ec_curve: Optional[Union[Literal["P-256"], Literal["P-384"]]] = "P-384",
+    rsa_bits: Optional[Union[Literal[2048], Literal[3072], Literal[4096]]] = 3072,
+    ec_curve: Optional[
+        Union[Literal["P-256"], Literal["P-384"], Literal["P-521"]]
+    ] = "P-384",
 ) -> str:
     """
     :param key_technology_id: Required key technology (enum or legacy integer).
-    :param int rsa_bits: number of bits. default 2048
-    :param str ec_curve: ec curve. default P-256
+    :param int rsa_bits: number of bits. default 3072
+    :param str ec_curve: ec curve. default P-384
     :returns: PrivateKey in PEM format
     :rtype: str
     """
@@ -2103,7 +2105,7 @@ def new_private_key(
 
 
 def new_key_ec(
-    curve: Union[Literal["P-256"], Literal["P-384"]] = "P-256",
+    curve: Union[Literal["P-256"], Literal["P-384"], Literal["P-521"]] = "P-384",
 ) -> str:
     """
     This routine will use cryptography if available.
@@ -2134,6 +2136,10 @@ def new_key_ec(
             key = conditionals.crypto_ec.generate_private_key(
                 conditionals.crypto_ec.SECP384R1()
             )
+        elif curve == "P-521":
+            key = conditionals.crypto_ec.generate_private_key(
+                conditionals.crypto_ec.SECP521R1()
+            )
         key_pem = key.private_bytes(
             encoding=conditionals.crypto_serialization.Encoding.PEM,
             format=conditionals.crypto_serialization.PrivateFormat.TraditionalOpenSSL,
@@ -2151,6 +2157,8 @@ def new_key_ec(
         _openssl_curve = "secp256r1"
     elif curve == "P-384":
         _openssl_curve = "secp384r1"
+    elif curve == "P-521":
+        _openssl_curve = "secp521r1"
     else:
         raise ValueError("invalid curve")
     # openssl ecparam -name prime256v1 -genkey -noout -out private-key.pem
@@ -2748,10 +2756,14 @@ def account_key__parse(
                     nist = "P-256"
                 elif ans1.lower() == "secp384r1":
                     nist = "P-384"
+                elif ans1.lower() == "secp521r1":
+                    nist = "P-384"
             if nist == "P-256":
-                alg = "EC256"
+                alg = "ES256"
             elif nist == "P-384":
-                alg = "EC384"
+                alg = "ES384"
+            elif nist == "P-521":
+                alg = "ES521"
             else:
                 raise ValueError("unknown curve")
             _pub_hex = pub_hex.replace(":", "")
