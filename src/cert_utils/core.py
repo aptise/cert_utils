@@ -2647,7 +2647,7 @@ def account_key__parse(
     if _key_technology_basic == "RSA":
         alg = "RS256"
     elif _key_technology_basic == "EC":
-        alg = "ES256"
+        alg = "*TBD*"
     else:
         raise ValueError("invalid key_technology")
     if conditionals.josepy:
@@ -2664,14 +2664,16 @@ def account_key__parse(
                 {'crv': 'P-256',
                  'x': '...',
                  'y': '...'}
+            """
             # is this needed?
             if jwk["crv"] == "P-256":
                 alg = "ES256"
             elif jwk["crv"] == "P-384":
                 alg = "ES384"
+            elif jwk["crv"] == "P-521":
+                alg = "ES521"
             else:
                 raise ValueError("unknown curve")
-            """
 
         thumbprint = jose_b64(_jwk.thumbprint())
         return jwk, thumbprint, alg
