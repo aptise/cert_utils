@@ -2,14 +2,16 @@
 import os
 from typing import Dict
 
+from typing_extensions import List
+
 # local
 import cert_utils
 
 # ==============================================================================
 
-PARAMS_ALG_EC: list[str] = ["p256", "p384", "p521"]
-PARAMS_ALG_RSA: list[str] = ["rsa2048", "rsa4096", "rsa3072"]
-PARAMS_ALG_ALL: list[str] = PARAMS_ALG_EC + PARAMS_ALG_RSA
+PARAMS_ALG_EC: List[str] = ["p256", "p384", "p521"]
+PARAMS_ALG_RSA: List[str] = ["rsa2048", "rsa4096", "rsa3072"]
+PARAMS_ALG_ALL: List[str] = PARAMS_ALG_EC + PARAMS_ALG_RSA
 
 
 CERT_CA_SETS: Dict = {
