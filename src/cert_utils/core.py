@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import warnings
 from typing import Any
+from typing import Callable
 from typing import Dict
 from typing import List
 from typing import Optional
@@ -49,7 +50,7 @@ from .compat.openssl import RE_openssl_x509_subject
 from .compat.openssl import san_domains_from_text
 from .compat.openssl import serial_from_text
 from .compat.signatures import der_to_raw as _ecdsa_der_to_raw
-from .compat.signatures import openssl_key_width as _openssl_account_key_width
+from .compat.signatures import openssl_key_metrics
 from .compat.signatures import raw_to_der as _ecdsa_raw_to_der
 from .errors import CryptographyError
 from .errors import FallbackError_FilepathRequired
@@ -2649,6 +2650,11 @@ def account_key__parse(
     acme-tiny is released under the MIT license and Copyright (c) 2015 Daniel Roesler
     """
     log.info("account_key__parse >")
+
+    hash_function: Callable
+
+    # josepy's `thumbprint` defaults to SHA256
+    # that works for RSA, but EC needs to scale up
     _key_technology_basic = parse_key__technology_basic(
         key_pem=key_pem, key_pem_filepath=key_pem_filepath
     )
@@ -2656,13 +2662,19 @@ def account_key__parse(
         alg = "RS256"
     elif _key_technology_basic == "EC":
         alg = "*TBD*"
+        # ES256 = P-256 + SHA-256
+        # ES384 = P-384 and SHA-384
+        # ES512 = P-521 and SHA-512  # 21/12 not a typo
     else:
         raise ValueError("invalid key_technology")
-    if conditionals.josepy:
+
+    if conditionals.josepy and conditionals.crypto_hashes:
+        hash_function = conditionals.crypto_hashes.SHA256
         if _key_technology_basic == "RSA":
             _jwk = conditionals.josepy.JWKRSA.load(key_pem.encode("utf8"))
             jwk = _jwk.public_key().fields_to_partial_json()
             jwk["kty"] = "RSA"
+            hash_function = conditionals.crypto_hashes.SHA256
         elif _key_technology_basic == "EC":
             _jwk = conditionals.josepy.JWKEC.load(key_pem.encode("utf8"))
             jwk = _jwk.public_key().fields_to_partial_json()
@@ -2673,18 +2685,23 @@ def account_key__parse(
                  'x': '...',
                  'y': '...'}
             """
-            # is this needed?
             if jwk["crv"] == "P-256":
                 alg = "ES256"
+                hash_function = conditionals.crypto_hashes.SHA256
             elif jwk["crv"] == "P-384":
                 alg = "ES384"
+                hash_function = conditionals.crypto_hashes.SHA384
             elif jwk["crv"] == "P-521":
-                alg = "ES521"
+                alg = "ES512"
+                hash_function = conditionals.crypto_hashes.SHA512
             else:
                 raise ValueError("unknown curve")
 
-        thumbprint = jose_b64(_jwk.thumbprint())
+        # josepy's `thumbprint` defaults to SHA256
+        thumbprint = jose_b64(_jwk.thumbprint(hash_function=hash_function))
+
         return jwk, thumbprint, alg
+
     log.debug(".account_key__parse > openssl fallback")
     if openssl_version is None:
         check_openssl_version()
@@ -2692,6 +2709,7 @@ def account_key__parse(
     _tmpfile = None
     try:
         if _key_technology_basic == "RSA":
+            hash_function = hashlib.sha256
             if key_pem_filepath is None:
                 _tmpfile = new_pem_tempfile(key_pem)
                 key_pem_filepath = _tmpfile.name
@@ -2757,15 +2775,18 @@ def account_key__parse(
                 elif ans1.lower() == "secp384r1":
                     nist = "P-384"
                 elif ans1.lower() == "secp521r1":
-                    nist = "P-384"
+                    nist = "P-521"
             if nist == "P-256":
                 alg = "ES256"
+                hash_function = hashlib.sha256
             elif nist == "P-384":
                 alg = "ES384"
+                hash_function = hashlib.sha384
             elif nist == "P-521":
-                alg = "ES521"
+                alg = "ES512"
+                hash_function = hashlib.sha512
             else:
-                raise ValueError("unknown curve")
+                raise ValueError("Could not detect `nist``")
             _pub_hex = pub_hex.replace(":", "")
             # this is a compressed key and we should never see it in this context
             assert len(_pub_hex) > 66
@@ -2781,7 +2802,8 @@ def account_key__parse(
             _accountkey_json = json.dumps(jwk, sort_keys=True, separators=(",", ":"))
         else:
             raise ValueError("invalid key_technology")
-        thumbprint = jose_b64(hashlib.sha256(_accountkey_json.encode("utf8")).digest())
+
+        thumbprint = jose_b64(hash_function(_accountkey_json.encode("utf8")).digest())
         return jwk, thumbprint, alg
     finally:
         if _tmpfile:
@@ -2809,6 +2831,7 @@ def account_key__sign(
     log.info("account_key__sign >")
     if not isinstance(data, bytes):
         data = data.encode()
+    hash_function: Callable
     if conditionals.cryptography and conditionals.josepy:
         if TYPE_CHECKING:
             assert conditionals.crypto_ec is not None
@@ -2819,10 +2842,11 @@ def account_key__sign(
         pkey = conditionals.crypto_serialization.load_pem_private_key(
             key_pem.encode(), None
         )
+        hash_function = pkey_to_crypto_hash_function(pkey)
         if isinstance(pkey, conditionals.crypto_ec.EllipticCurvePrivateKey):
             signature = pkey.sign(  # type: ignore[union-attr, call-arg]
                 data,
-                conditionals.crypto_ec.ECDSA(conditionals.crypto_hashes.SHA256()),
+                conditionals.crypto_ec.ECDSA(hash_function()),
             )
             if standardize_signature:
                 # https://community.letsencrypt.org/t/debugging-pebble-ec-account-keys/231109/3
@@ -2837,7 +2861,7 @@ def account_key__sign(
             signature = pkey.sign(  # type: ignore[union-attr, call-arg]
                 data,
                 conditionals.cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(),  # type: ignore[arg-type]
-                conditionals.crypto_hashes.SHA256(),
+                hash_function(),
             )
         else:
             raise ValueError("unsupported private key type")
@@ -2851,9 +2875,10 @@ def account_key__sign(
         if key_pem_filepath is None:
             _tmpfile = new_pem_tempfile(key_pem)
             key_pem_filepath = _tmpfile.name
-        width = _openssl_account_key_width(openssl_path, key_pem_filepath)
+        _type, _size, _width = openssl_key_metrics(openssl_path, key_pem_filepath)
+        hash_arg = key_metrics_to_hash_arg(_type, _size)
         with psutil.Popen(
-            [openssl_path, "dgst", "-sha256", "-sign", key_pem_filepath],
+            [openssl_path, "dgst", hash_arg, "-sign", key_pem_filepath],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -2861,8 +2886,8 @@ def account_key__sign(
             signature, err = proc.communicate(data)
             if proc.returncode != 0:
                 raise IOError("account_key__sign\n{0}".format(err))
-            if width is not None and standardize_signature:
-                signature = _ecdsa_der_to_raw(signature, width)
+            if (_type == "EC") and (_width is not None) and standardize_signature:
+                signature = _ecdsa_der_to_raw(signature, _width)
             return signature
     finally:
         if _tmpfile:
@@ -2895,6 +2920,7 @@ def account_key__verify(
         signature = signature.encode()
     if not isinstance(data, bytes):
         data = data.encode()
+    hash_function: Callable
     if conditionals.cryptography and conditionals.josepy:
         if TYPE_CHECKING:
             assert conditionals.crypto_ec is not None
@@ -2905,6 +2931,7 @@ def account_key__verify(
         pkey = conditionals.crypto_serialization.load_pem_private_key(
             key_pem.encode(), None
         )
+        hash_function = pkey_to_crypto_hash_function(pkey)
         if isinstance(pkey, conditionals.crypto_ec.EllipticCurvePrivateKey):
             if standardize_signature:
                 # https://community.letsencrypt.org/t/debugging-pebble-ec-account-keys/231109/3
@@ -2923,14 +2950,14 @@ def account_key__verify(
             pkey.public_key().verify(
                 signature,
                 data,
-                conditionals.crypto_ec.ECDSA(conditionals.crypto_hashes.SHA256()),
+                conditionals.crypto_ec.ECDSA(hash_function()),
             )
         elif isinstance(pkey, conditionals.crypto_rsa.RSAPrivateKey):
             pkey.public_key().verify(
                 signature,
                 data,
                 conditionals.cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(),  # type: ignore[arg-type]
-                conditionals.crypto_hashes.SHA256(),
+                hash_function(),
             )
         else:
             raise ValueError("unsupported private key type")
@@ -2946,9 +2973,12 @@ def account_key__verify(
             )
             with os.fdopen(descriptor, "wb") as key_file:
                 key_file.write(key_pem.encode())
-        width = _openssl_account_key_width(openssl_path, key_pem_filepath)
-        if width is not None and standardize_signature:
-            signature = _ecdsa_raw_to_der(signature, width)
+        _type, _size, _width = openssl_key_metrics(openssl_path, key_pem_filepath)
+        if (_type == "EC") and (_width is not None) and standardize_signature:
+            signature = _ecdsa_raw_to_der(signature, _width)
+
+        hash_arg = key_metrics_to_hash_arg(_type, _size)
+
         signature_path = os.path.join(folder, "signature.bin")
         with open(signature_path, "wb") as signature_file:
             signature_file.write(signature)
@@ -2956,7 +2986,7 @@ def account_key__verify(
             [
                 openssl_path,
                 "dgst",
-                "-sha256",
+                hash_arg,
                 "-prverify",
                 key_pem_filepath,
                 "-signature",
@@ -3130,3 +3160,47 @@ def ari_construct_identifier(
 
 
 # ------------------------------------------------------------------------------
+
+
+def pkey_to_crypto_hash_function(
+    pkey: Union["EllipticCurvePrivateKey", "RSAPrivateKey"],
+) -> Callable:
+    if (
+        conditionals.crypto_ec is None
+        or conditionals.crypto_hashes is None
+        or conditionals.crypto_rsa is None
+    ):
+        raise ValueError("this should only be called with conditionals in place")
+    if isinstance(pkey, conditionals.crypto_ec.EllipticCurvePrivateKey):
+        if pkey.key_size == 256:
+            return conditionals.crypto_hashes.SHA256
+        elif pkey.key_size == 384:
+            return conditionals.crypto_hashes.SHA384
+        elif pkey.key_size == 521:
+            return conditionals.crypto_hashes.SHA512
+        else:
+            raise ValueError(f"unsupported key_size: `{pkey.key_size}`")
+    elif isinstance(pkey, conditionals.crypto_rsa.RSAPrivateKey):
+        return conditionals.crypto_hashes.SHA256
+    raise ValueError("Unsupoprted pkey type: %s" % type(pkey))
+
+
+def key_metrics_to_hash_arg(
+    key_type: str,
+    key_size: int,
+) -> str:
+    hash_arg: str
+    if key_type == "RSA":
+        hash_arg = "-sha256"
+    elif key_type == "EC":
+        if key_size == 256:
+            hash_arg = "-sha256"
+        elif key_size == 384:
+            hash_arg = "-sha384"
+        elif key_size == 521:
+            hash_arg = "-sha512"
+        else:
+            raise ValueError(f"unsupported EC key_size: `{key_size}`")
+    else:
+        raise ValueError(f"unsupported key_type: `{key_type}`")
+    return hash_arg

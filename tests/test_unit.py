@@ -313,6 +313,64 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
         }
     }
 
+    # mapped to ./test_data/unit_tests/private_keys/
+    _pkey_sets: Dict = {
+        "ec-256.pem": {
+            "type": "EC",
+            "size": 256,
+            "signature.test": {
+                "input": "example.sample",
+                "signature.raw:hex": "97124009073363224cad0debd39fd21bddf4bbbac496b960f4566b75f49303ad0e97aa0e50435da4f60aa843746d53c6d8d35f577c94c656d5700957c21f2247",
+                "signature.joseb64": "le7krxnlzuyRoh8_f_Ssb5TLZiC1quKfuovou9IkVLEndzIhW5TwTSqW19ZZ6TP0h6LqY5NXQDC8WrPyXkuL5g",
+            },
+        },
+        "ec-384.pem": {
+            "type": "EC",
+            "size": 384,
+            "signature.test": {
+                "input": "example.sample",
+                "signature.raw:hex": "e0f25b44907fa918da710da4d2017bcda1449886e597595049e1b16ae65fbd4ffd38f5b2c70467e833ee07648f382b88bc9c0fe0f88bc89c603c2a39d67bd1401c58b7805e79ee9843a2cd277eedc5eb85c92adabab147e4e8d5166ff382fcab",
+                "signature.joseb64": "9nQ8sE0_dGkWeZ0LpE79xfqX7K3Ip2iSSriRINthMFDz_bwZvz6gLDpEaiL7d7WqrB00o4IF5psLctHTZFXocLGQ72Uqht4BpYzt8GfdRnUQlee-UG3Z9i53yllnF5kS",
+            },
+        },
+        "ec-521.pem": {
+            "type": "EC",
+            "size": 521,
+            "signature.test": {
+                "input": "example.sample",
+                "signature.raw:hex": "016227dd4c757a70e93c92b0467f2231e21d370b3aa2786f5a13f507d2ae56b186dc35436b7189f8c1e034a1a427d9131bf667dac4329f8909c419af697376c336b0001654bf9293099f3cb246db5749acf670803a2925d8d256d2bba200d4627666048bc654b872e30d6fa9f68f7211b3762c81b7985214e9f7a1c3ae4f3639c65b61c9",
+                "signature.joseb64": "AYi35Fg-FFzc2fj4t8OpPBNLln5GWrePJY034XFLVMwcSIuxZ39ciHka6G7nrjcU4VSQ6GttbBhyBCnr_NKQ98pfAGptwRhpMTssMcW-7_KeEBzohfkRpPBBcoy0VIGSnFoJnQIE1x_7ZB881Budbn8kuZSG0CjCVO3hiWh91Sl-OPpb",
+            },
+        },
+        "rsa-2048.pem": {
+            "type": "RSA",
+            "size": 2048,
+            "signature.test": {
+                "input": "example.sample",
+                "signature.raw:hex": "199894cb726e256e8e9a9599485962ac1ff56f0de3ec56d007ea2d27839c600c31fff384bc3f5abdd8c227cbe5752644bf4f8595de3eca0d35d131704c7c317ec35c06ce9d26dece05136a08a4b3081e26b0a8aa429160abf5d303f4c3a32167b71f1f2e8f3a645a1485cf41640a479047edbe7c16466c32ac8619c9839c0f591358b393fdfdb176d079becd5cff5b2e3c6e0719f0aaebff503d77a700b08de70bbc7e3e68bc2fef6722c2500360de4025a3e2b6064ec42f7244e73a80b87eb142596ea8398d7f1667c9c918b297e64b48cac5807018016bed0899982d394246c43550541e173e7568a24c05ba5fd74561cc2b30067a723794ef93e0e58887e8",
+                "signature.joseb64": "GZiUy3JuJW6OmpWZSFlirB_1bw3j7FbQB-otJ4OcYAwx__OEvD9avdjCJ8vldSZEv0-Fld4-yg010TFwTHwxfsNcBs6dJt7OBRNqCKSzCB4msKiqQpFgq_XTA_TDoyFntx8fLo86ZFoUhc9BZApHkEftvnwWRmwyrIYZyYOcD1kTWLOT_f2xdtB5vs1c_1suPG4HGfCq6_9QPXenALCN5wu8fj5ovC_vZyLCUANg3kAlo-K2Bk7EL3JE5zqAuH6xQlluqDmNfxZnyckYspfmS0jKxYBwGAFr7QiZmC05QkbENVBUHhc-dWiiTAW6X9dFYcwrMAZ6cjeU75Pg5YiH6A",
+            },
+        },
+        "rsa-3072.pem": {
+            "type": "RSA",
+            "size": 3072,
+            "signature.test": {
+                "input": "example.sample",
+                "signature.raw:hex": "4ae5d06d7c951770b36f875921f7d353b03e9f24a8db38f0b63e8f901f587e3d43040134feab241ba88be308432adbb324d9dfed54e0f525f475eb44941abec1290e89eb11b8030063e572436a0ddcb9947a2f50d2fce928450210b16e1d049ab0affa0b68cf4d360b518bdbde26c160badcd21028aca2ebfcf7cda255768be2582339fd43a7d676a5eca9a2a99f3b0722dc7c5d6489d28387967f9576bf143bc0778989094ba55799ad1d87673d878680d8f0ef1da12b248aecbb6c7d990588e80179269b39ba8ed97f42ef93dcb0eb0440880befea49516baf793254633c89857d49149c99f431722c25f63269c755cdf4a22235035a5e1341d3072e726a73e7137d47188094596ef66cd57b50b7fd9b99cd7e6fe85a216d26585f7a0fe48a96cd1d581799ee3071b8c18f14e6e5e822ed803af78b473f4a7563e8c0a45baa5ed57693bee26abb7634f792dc02064453f36929ff53cab07feced7f9b810b6de741690228e2dca9a32b9dbc04676ed49f0e2cc702fff4502ca6a8255871fec2",
+                "signature.joseb64": "SuXQbXyVF3Czb4dZIffTU7A-nySo2zjwtj6PkB9Yfj1DBAE0_qskG6iL4whDKtuzJNnf7VTg9SX0detElBq-wSkOiesRuAMAY-VyQ2oN3LmUei9Q0vzpKEUCELFuHQSasK_6C2jPTTYLUYvb3ibBYLrc0hAorKLr_PfNolV2i-JYIzn9Q6fWdqXsqaKpnzsHItx8XWSJ0oOHln-Vdr8UO8B3iYkJS6VXma0dh2c9h4aA2PDvHaErJIrsu2x9mQWI6AF5Jps5uo7Zf0Lvk9yw6wRAiAvv6klRa695MlRjPImFfUkUnJn0MXIsJfYyacdVzfSiIjUDWl4TQdMHLnJqc-cTfUcYgJRZbvZs1XtQt_2bmc1-b-haIW0mWF96D-SKls0dWBeZ7jBxuMGPFObl6CLtgDr3i0c_SnVj6MCkW6pe1XaTvuJqu3Y095LcAgZEU_NpKf9TyrB_7O1_m4ELbedBaQIo4typoyudvARnbtSfDizHAv_0UCymqCVYcf7C",
+            },
+        },
+        "rsa-4096.pem": {
+            "type": "RSA",
+            "size": 4096,
+            "signature.test": {
+                "input": "example.sample",
+                "signature.raw:hex": "0070b09f70d0d0f7b913259b0c668109cd2603d31cb8b2903e642cc0b0f9f3358b6e7b87b586185d78e67b796004920e7cd85d19cf840ba055d09eb254340e4ea792b812c96f90efb4ef3bae1be57fbe6b1ec42328732530d71eb11c6fa5cdcbca1362c67aa5023370f841edd7bdaa36f3b97ac8076f0c021e744d747ebf641ed19e1541ae00674b710557c786610aa294007c0989bf041e04af5cfc62ffc73e2aba6e53dc21ac7d78c3e09fde2bcd976547f8ad4b8ec58fc47f35b2ba82ae2299df159fa5a39ef43633d074f93050d25cd17af979517fe0484099199bad02ea22b1688d3e48065f1c26a9f27f19e437afae3634ffed56a49269285f4214c3442c76d9371bd0a916ca19e9a3c36dd22529912e2b3c2a7bfd8ece6635d4c209884d5c3bbf7547435a2680d60a6263ec8f80ee4fb6b53e3f27052b163f6506cec448b20885b09d4b90e73b7c2752e5823363cba976d93c896e9f477670d6225365b0ac5f77e9399b451357b7988e6fbf398cc6092fa05d8c2a63aeb41cb629abe57a663ae26fa0b180ef74ca361871837e76fb1ab7c9e694904c9985ae9c24e25b83df54e1fbc59341e5dd0142b55763fc6868635840e7ca880af5e7897f7a10b3c20685ef051369d37535bb67789708348d6bfbc3a440a5ecf9ab6b7dbbe6f0698f7d6a5034c7f661a27795b7831ec3a63a8cd464cad1700adba27cc56c7c300c",
+                "signature.joseb64": "AHCwn3DQ0Pe5EyWbDGaBCc0mA9McuLKQPmQswLD58zWLbnuHtYYYXXjme3lgBJIOfNhdGc-EC6BV0J6yVDQOTqeSuBLJb5DvtO87rhvlf75rHsQjKHMlMNcesRxvpc3LyhNixnqlAjNw-EHt172qNvO5esgHbwwCHnRNdH6_ZB7RnhVBrgBnS3EFV8eGYQqilAB8CYm_BB4Er1z8Yv_HPiq6blPcIax9eMPgn94rzZdlR_itS47Fj8R_NbK6gq4imd8Vn6WjnvQ2M9B0-TBQ0lzRevl5UX_gSECZGZutAuoisWiNPkgGXxwmqfJ_GeQ3r642NP_tVqSSaShfQhTDRCx22Tcb0KkWyhnpo8Nt0iUpkS4rPCp7_Y7OZjXUwgmITVw7v3VHQ1omgNYKYmPsj4DuT7a1Pj8nBSsWP2UGzsRIsgiFsJ1LkOc7fCdS5YIzY8updtk8iW6fR3Zw1iJTZbCsX3fpOZtFE1e3mI5vvzmMxgkvoF2MKmOutBy2KavlemY64m-gsYDvdMo2GHGDfnb7GrfJ5pSQTJmFrpwk4luD31Th-8WTQeXdAUK1V2P8aGhjWEDnyogK9eeJf3oQs8IGhe8FE2nTdTW7Z3iXCDSNa_vDpECl7Pmra3275vBpj31qUDTH9mGid5W3gx7DpjqM1GTK0XAK26J8xWx8MAw",
+            },
+        },
+    }
+
     def test__parse_cert__domains(self):
         """
         python -m unittest tests.test_unit.UnitTest_CertUtils.test__parse_cert__domains
@@ -1407,31 +1465,55 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
         """
         python -m unittest tests.test_unit.UnitTest_CertUtils.test__account_key__sign
         """
-        for account_set in sorted(self._account_sets.keys()):
-            if not self._account_sets[account_set]["pem"]:
-                raise ValueError("need pem")
+        for pkey_fname in sorted(self._pkey_sets.keys()):
+            print(pkey_fname)
 
             # load the pem
-            key_pem_filename = "unit_tests/account_%s/private_key.pem" % account_set
+            key_pem_filename = "unit_tests/private_keys/%s" % pkey_fname
             key_pem_filepath = self._filepath_testfile(key_pem_filename)
             key_pem = self._filedata_testfile(key_pem_filepath)
 
-            keytype = self._account_sets[account_set]["keytype"]
-            input = self._account_sets[account_set]["signature.input"]
-            expected = self._account_sets[account_set].get("signature.output")
+            key_type = self._pkey_sets[pkey_fname]["type"]
+            key_size = self._pkey_sets[pkey_fname]["size"]
+            signature_input = self._pkey_sets[pkey_fname]["signature.test"]["input"]
+            signature_expected_raw_hex = self._pkey_sets[pkey_fname]["signature.test"][
+                "signature.raw:hex"
+            ]
+            signature_expected_joseb64 = self._pkey_sets[pkey_fname]["signature.test"][
+                "signature.joseb64"
+            ]
 
             with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                _signature = cert_utils.account_key__sign(
-                    input, key_pem=key_pem, key_pem_filepath=key_pem_filepath
+                signed_raw = cert_utils.account_key__sign(
+                    signature_input, key_pem=key_pem, key_pem_filepath=key_pem_filepath
                 )
-                signature = cert_utils.jose_b64(_signature)
 
-                if keytype == "RSA":
-                    self.assertEqual(signature, expected)
-                elif keytype == "EC":
-                    pass
+                signed_joseb64 = cert_utils.jose_b64(signed_raw)
+                if key_type == "RSA":
+                    # RSA is deterministic, the hardcoded signature will not change
+                    self.assertEqual(signed_joseb64, signature_expected_joseb64)
+
+                elif key_type == "EC":
+                    # EC signing is non-deterministic, it changes on invocations
+                    # so, verify the cached signature to ensure the test concept
+                    signature_expected_raw = bytes.fromhex(signature_expected_raw_hex)
+                    cert_utils.account_key__verify(
+                        signature_expected_raw,
+                        signature_input,
+                        key_pem=key_pem,
+                        key_pem_filepath=key_pem_filepath,
+                    )
+
                 else:
                     raise ValueError("unknown keytype")
+
+                # for both RSA and EC, verity the newly signed raw against the input
+                cert_utils.account_key__verify(
+                    signed_raw,
+                    signature_input,
+                    key_pem=key_pem,
+                    key_pem_filepath=key_pem_filepath,
+                )
 
                 if (
                     self._fallback_global
@@ -1447,12 +1529,6 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
                         "DEBUG:cert_utils:.account_key__sign > openssl fallback",
                         logged.output,
                     )
-                cert_utils.account_key__verify(
-                    _signature,
-                    input,
-                    key_pem=key_pem,
-                    key_pem_filepath=key_pem_filepath,
-                )
 
     def test__new_account_key(self):
         """
@@ -1464,6 +1540,7 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             (model.KeyTechnologyEnum.RSA, 4096, None),
             (model.KeyTechnologyEnum.EC, None, "P-256"),
             (model.KeyTechnologyEnum.EC, None, "P-384"),
+            (model.KeyTechnologyEnum.EC, None, "P-521"),
         )
         for _combo in _combinations:
             key_pem = cert_utils.new_account_key(
@@ -1498,6 +1575,7 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             (model.KeyTechnologyEnum.RSA, 4096, None),
             (model.KeyTechnologyEnum.EC, None, "P-256"),
             (model.KeyTechnologyEnum.EC, None, "P-384"),
+            (model.KeyTechnologyEnum.EC, None, "P-521"),
         )
         for _combo in _combinations:
             key_pem = cert_utils.new_private_key(

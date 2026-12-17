@@ -159,6 +159,8 @@ def curve_to_nist(curve_name: str) -> str:
         return "P-256"
     elif curve_name == "secp384r1":
         return "P-384"
+    elif curve_name == "secp521r1":
+        return "P-521"
     raise ValueError("Unknown curve: %s" % curve_name)
 
 
