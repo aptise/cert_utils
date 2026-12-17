@@ -48,7 +48,14 @@ def test_AccountKeyData(account_key):
 
         assert accountKeyData.jwk["crv"] == "P-%s" % size
         assert accountKeyData.jwk["kty"] == "EC"
-        assert accountKeyData.alg == "ES%s" % size
+
+        _ec_size_2_alg = {
+            256: "ES256",
+            384: "ES384",
+            521: "ES512",
+        }
+
+        assert accountKeyData.alg == _ec_size_2_alg[size]
 
     elif param in PARAMS_ALG_RSA:
         size = int(param[-4:])
