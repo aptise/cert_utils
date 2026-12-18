@@ -8,7 +8,8 @@ TODO:
       regardless of the utilized curve's size. The inner JWK payload was correct, but the
       code to update the signed request was commented out.
     - Support for ML-DSA-44 private keys; this requires raising the minimum version of
-      Cryptography to 47.0.0.
+      Cryptography to 48.0.0.
+    - Dropped Python3.7 due to Cryptography support
     - Cleaned up Exception messages
     - Support Gaps:
         account_key__sign - does not support fallback openssl for ML-DSA
