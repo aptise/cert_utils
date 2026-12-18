@@ -34,6 +34,32 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
+
+    - name: Cache OpenSSL 3.5.10
+      id: cache-openssl
+      uses: actions/cache@v4
+      with:
+        path: /usr/local/ssl
+        key: openssl-3.5.10-${{ runner.os }}-${{ runner.arch }}
+  
+    - name: Build and install OpenSSL 3.5.10
+      if: steps.cache-openssl.outputs.cache-hit != 'true'
+      run: |
+        curl -fsSL https://github.com -o openssl.tar.gz
+        tar -xzf openssl.tar.gz
+        cd openssl-3.5.10
+        ./config --prefix=/usr/local/ssl --openssldir=/usr/local/ssl shared zlib
+        make -j$(nproc)
+        sudo make install_sw
+  
+    - name: Configure OpenSSL environment
+      run: |
+        echo "/usr/local/ssl/bin" >> $GITHUB_PATH
+        echo "/usr/local/ssl/lib64" | sudo tee /etc/ld.so.conf.d/openssl-3.5.conf
+        sudo ldconfig
+        echo "OPENSSL_ROOT_DIR=/usr/local/ssl" >> $GITHUB_ENV
+        echo "PKG_CONFIG_PATH=/usr/local/ssl/lib64/pkgconfig" >> $GITHUB_ENV
+      
     - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@v7
       with:
