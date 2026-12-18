@@ -138,7 +138,7 @@ def get_rsa_key_bits(der_bytes: bytes) -> int:
 
 def openssl_key_metrics(
     openssl: str, filepath: str
-) -> Tuple[Literal["RSA", "EC"], int, Optional[int]]:
+) -> Tuple[Literal["RSA", "EC", "ML_DSA"], int, Optional[int]]:
     """Return [KeyType:str, KeySize, KeyWidth], using only the DER format."""
     # key_type: str
     with psutil.Popen(
@@ -162,31 +162,35 @@ def openssl_key_metrics(
         key_size = get_rsa_key_bits(key_der)
         return "RSA", key_size, None
 
-    if oid != bytes.fromhex("2a8648ce3d0201"):
-        # not an EC key
-        raise ValueError("unsupported private key type")
+    elif oid == bytes.fromhex("2a8648ce3d0201"):
 
-    # EC key
-    # key_type = "EC"
-    curve_raw, end = _read(algorithm, offset, 6)
-    if end != len(algorithm):
-        raise ValueError("unsupported EC parameters")
+        # EC key
+        # key_type = "EC"
+        curve_raw, end = _read(algorithm, offset, 6)
+        if end != len(algorithm):
+            raise ValueError("unsupported EC parameters")
 
-    supported_curves = {
-        bytes.fromhex("2a8648ce3d030107"): "P-256",  # OID 1.2.840.10045.3.1.7
-        bytes.fromhex("2b81040022"): "P-384",  # OID 1.3.132.0.34
-        bytes.fromhex("2b81040023"): "P-521",  # OID 1.3.132.0.35
-    }
-    if curve_raw not in supported_curves:
-        raise ValueError("unsupported EC curve")
+        supported_curves = {
+            bytes.fromhex("2a8648ce3d030107"): "P-256",  # OID 1.2.840.10045.3.1.7
+            bytes.fromhex("2b81040022"): "P-384",  # OID 1.3.132.0.34
+            bytes.fromhex("2b81040023"): "P-521",  # OID 1.3.132.0.35
+        }
+        if curve_raw not in supported_curves:
+            raise ValueError("unsupported EC curve")
 
-    curve_nist = supported_curves[curve_raw]
-    curve_data = {
-        "P-256": (256, 32),
-        "P-384": (384, 48),
-        "P-521": (521, 66),
-    }
+        curve_nist = supported_curves[curve_raw]
+        curve_data = {
+            "P-256": (256, 32),
+            "P-384": (384, 48),
+            "P-521": (521, 66),
+        }
 
-    key_size, key_width = curve_data[curve_nist]
+        key_size, key_width = curve_data[curve_nist]
 
-    return "EC", key_size, key_width
+        return "EC", key_size, key_width
+
+    elif oid == b"`\x86H\x01e\x03\x04\x03\x11":
+        return "MLDSA", 44, None
+
+    else:
+        raise ValueError(f"unsupported private key type: oid={oid}")

@@ -46,6 +46,7 @@ crypto_dsa: Optional[ModuleType]
 crypto_ec: Optional[ModuleType]
 crypto_ed25519: Optional[ModuleType]
 crypto_ed448: Optional[ModuleType]
+crypto_mldsa: Optional[ModuleType]
 crypto_rsa: Optional[ModuleType]
 crypto_utils: Optional[ModuleType]
 EllipticCurvePublicKey: Optional[Any]
@@ -64,6 +65,7 @@ try:
     from cryptography.hazmat.primitives.asymmetric import ec as crypto_ec
     from cryptography.hazmat.primitives.asymmetric import ed25519 as crypto_ed25519
     from cryptography.hazmat.primitives.asymmetric import ed448 as crypto_ed448
+    from cryptography.hazmat.primitives.asymmetric import mldsa as crypto_mldsa
     from cryptography.hazmat.primitives.asymmetric import rsa as crypto_rsa
     from cryptography.hazmat.primitives.asymmetric import utils as crypto_utils
     from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
@@ -79,6 +81,7 @@ except ImportError:
     crypto_ec = None
     crypto_ed25519 = None
     crypto_ed448 = None
+    crypto_mldsa = None
     crypto_rsa = None
     crypto_utils = None
     EllipticCurvePublicKey = None

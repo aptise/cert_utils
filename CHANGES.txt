@@ -1,8 +1,18 @@
+TODO:
+    validate_key - needs coverage
+    account_key_sign/verify - use tempfiles for mldsa
+
 1.5.0
     - Py3.15 added to test matrix
     - Fixed a bug where the JWK algorithm for EC curves incorrectly defaulted to `ES256`
       regardless of the utilized curve's size. The inner JWK payload was correct, but the
       code to update the signed request was commented out.
+    - Support for ML-DSA-44 private keys; this requires raising the minimum version of
+      Cryptography to 47.0.0.
+    - Cleaned up Exception messages
+    - Support Gaps:
+        account_key__sign - does not support fallback openssl for ML-DSA
+        account_key__verify - does not support fallback openssl for ML-DSA
 
 1.4.0
     - Add cert_info --version diagnostics on stderr: library version, Python
