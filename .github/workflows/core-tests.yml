@@ -84,7 +84,10 @@ jobs:
     - name: Test with tox/pytest
       # Python 3.9 uses tox 4.30.3, whose discovery mistakes setup.cfg for tox config.
       # Remove -c pyproject.toml when Python 3.9 support is dropped.
+      # export our openssl3.5 config
       run: |
+        export SSL_BIN_OPENSSL=/usr/local/ssl/bin/openssl
+        export SSL_CONF_OPENSSL=/usr/local/ssl/openssl.cnf
         tox -c pyproject.toml -e py -- ${{ matrix.pytest-args }}
 
     - name: Upload coverage reports
