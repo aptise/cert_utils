@@ -4,7 +4,8 @@ cert_utils
 ==========
 
 **cert_utils** offers support for common operations when dealing with SSL
-Certificates, specifically within the LetsEncrypt ecosystem.
+Certificates and greater TLS ecosystem, specifically targeting support for ISRG's
+LetsEncrypt CA.
 
 This library was originally developed as a toolkit for bugfixing and
 troubleshooting large ACME installations.

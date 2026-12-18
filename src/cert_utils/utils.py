@@ -159,6 +159,8 @@ def curve_to_nist(curve_name: str) -> str:
         return "P-256"
     elif curve_name == "secp384r1":
         return "P-384"
+    elif curve_name == "secp521r1":
+        return "P-521"
     raise ValueError("Unknown curve: %s" % curve_name)
 
 
@@ -274,7 +276,7 @@ def md5_text(text: Union[bytes, str]) -> str:
     return hashlib.md5(text).hexdigest()
 
 
-def new_pem_tempfile(pem_data: str) -> tempfile._TemporaryFileWrapper:
+def new_pem_tempfile(pem_data: Union[str, bytes]) -> tempfile._TemporaryFileWrapper:
     """
     this is just a convenience wrapper to create a tempfile and seek(0)
 
@@ -283,12 +285,25 @@ def new_pem_tempfile(pem_data: str) -> tempfile._TemporaryFileWrapper:
     :returns: a tempfile instance
     :rtype: tempfile.NamedTemporaryFile
     """
-    tmpfile_pem = tempfile.NamedTemporaryFile()
-    if isinstance(pem_data, str):
-        pem_bytes = pem_data.encode()
-    tmpfile_pem.write(pem_bytes)
-    tmpfile_pem.seek(0)
-    return tmpfile_pem
+    pem_bytes = pem_data.encode() if isinstance(pem_data, str) else pem_data
+    return new_data_tempfile(pem_bytes)
+
+
+def new_data_tempfile(data_bytes: bytes) -> tempfile._TemporaryFileWrapper:
+    """
+    this is just a convenience wrapper to create a tempfile and seek(0)
+
+    :param data: string to seed the tempfile with
+    :type data: bytes
+    :returns: a tempfile instance
+    :rtype: tempfile.NamedTemporaryFile
+    """
+    if not isinstance(data_bytes, bytes):
+        raise ValueError("data MUST be bytes")
+    tmpfile_data = tempfile.NamedTemporaryFile()
+    tmpfile_data.write(data_bytes)
+    tmpfile_data.seek(0)
+    return tmpfile_data
 
 
 def new_der_tempfile(der_data: bytes) -> tempfile._TemporaryFileWrapper:
@@ -300,10 +315,7 @@ def new_der_tempfile(der_data: bytes) -> tempfile._TemporaryFileWrapper:
     :returns: a tempfile instance
     :rtype: `tempfile.NamedTemporaryFile`
     """
-    tmpfile_der = tempfile.NamedTemporaryFile()
-    tmpfile_der.write(der_data)
-    tmpfile_der.seek(0)
-    return tmpfile_der
+    return new_data_tempfile(der_data)
 
 
 def split_pem_chain(pem_text: str) -> List[str]:
@@ -386,3 +398,97 @@ def validate_ipv6_address(
 
 
 # ------------------------------------------------------------------------------
+
+'''
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA44PrivateKey
+
+# DER-encoded OID for id-ml-dsa-44 (2.16.840.1.101.3.4.3.17)
+MLDSA44_OID_DER = b"\x06\x09\x60\x86\x48\x01\x65\x03\x04\x03\x11"
+
+
+def _read_tlv(buf: bytes, offset: int = 0) -> tuple[int, bytes, int]:
+    """Read a single ASN.1 DER Tag-Length-Value element."""
+    tag = buf[offset]
+    offset += 1
+    first_len = buf[offset]
+    offset += 1
+
+    if first_len < 0x80:
+        length = first_len
+    else:
+        num_bytes = first_len & 0x7F
+        length = int.from_bytes(buf[offset : offset + num_bytes], "big")
+        offset += num_bytes
+
+    value = buf[offset : offset + length]
+    return tag, value, offset + length
+
+
+def load_mldsa44_private_key(
+    pem_str: str, password: bytes | None = None
+) -> MLDSA44PrivateKey:
+    """Load an ML-DSA-44 private key from PEM supporting RFC 9881 seed, both, and expanded formats."""
+    pem_bytes = pem_str.replace("\\n", "\n").encode("utf-8")
+
+    # 1. Try cryptography's native loader first (handles encrypted PKCS#8 and standard seed format)
+    try:
+        key = serialization.load_pem_private_key(pem_bytes, password=password)
+        if not isinstance(key, MLDSA44PrivateKey):
+            raise TypeError(f"Expected MLDSA44PrivateKey, got {type(key).__name__}")
+        return key
+    except ValueError:
+        if password is not None:
+            raise  # Encrypted keys must be decrypted before manual DER inspection
+
+    # 2. Strip PEM headers and decode base64 to DER
+    lines = [
+        line.strip()
+        for line in pem_bytes.decode("utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("-----")
+    ]
+    der = base64.b64decode("".join(lines))
+
+    # 3. Parse PKCS#8 OneAsymmetricKey ::= SEQUENCE { version, privateKeyAlgorithm, privateKey, ... }
+    outer_tag, pkcs8_body, _ = _read_tlv(der, 0)
+    if outer_tag != 0x30:  # SEQUENCE
+        raise ValueError("Invalid PKCS#8 structure: expected outer SEQUENCE")
+
+    _, _, offset = _read_tlv(pkcs8_body, 0)  # version (INTEGER)
+    alg_tag, alg_body, offset = _read_tlv(
+        pkcs8_body, offset
+    )  # privateKeyAlgorithm (SEQUENCE)
+    if alg_tag != 0x30 or MLDSA44_OID_DER not in alg_body:
+        raise ValueError("Key algorithm is not ML-DSA-44 (OID 2.16.840.1.101.3.4.3.17)")
+
+    pk_tag, inner_key_bytes, _ = _read_tlv(
+        pkcs8_body, offset
+    )  # privateKey (OCTET STRING)
+    if pk_tag != 0x04:
+        raise ValueError("Invalid PKCS#8 privateKey wrapper: expected OCTET STRING")
+
+    # 4. Inspect the RFC 9881 ML-DSA-44-PrivateKey CHOICE inside privateKey
+    choice_tag, choice_val, _ = _read_tlv(inner_key_bytes, 0)
+
+    # Variant A: seed [0] IMPLICIT OCTET STRING (SIZE (32)) -> Tag 0x80
+    if choice_tag == 0x80 and len(choice_val) == 32:
+        return MLDSA44PrivateKey.from_seed_bytes(choice_val)
+
+    # Variant B: both SEQUENCE { seed OCTET STRING (32), expandedKey OCTET STRING (2560) } -> Tag 0x30
+    if choice_tag == 0x30:
+        seed_tag, seed_bytes, _ = _read_tlv(choice_val, 0)
+        if seed_tag == 0x04 and len(seed_bytes) == 32:
+            return MLDSA44PrivateKey.from_seed_bytes(seed_bytes)
+
+    # Variant C: expandedKey OCTET STRING (SIZE (2560)) -> Tag 0x04
+    if choice_tag == 0x04 and len(choice_val) == 2560:
+        raise NotImplementedError(
+            "PEM contains an expanded-only ML-DSA-44 private key (2,560 bytes) without a 32-byte seed. "
+            "Python's cryptography library only supports loading ML-DSA keys from a 32-byte seed."
+        )
+
+    raise ValueError(
+        f"Unrecognized ML-DSA-44 private key ASN.1 tag: 0x{choice_tag:02x}"
+    )
+'''

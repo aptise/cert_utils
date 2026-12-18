@@ -44,9 +44,13 @@ def test_cache_and_identical_copy(tmp_path: Path, monkeypatch: Any) -> None:
     result = utils_discovery.discover(str(target), root, "exact", 300, False, False)
     assert result[0]["account"] == "account-1"
     assert result[0]["identical_certificate_paths"]
-    with patch.object(utils_discovery, "domains", side_effect=AssertionError("cache miss")):
+    with patch.object(
+        utils_discovery, "domains", side_effect=AssertionError("cache miss")
+    ):
         assert utils_discovery.lineage_index(root, 300, False, False)
-    with patch.object(utils_discovery, "domains", wraps=utils_discovery.domains) as parse:
+    with patch.object(
+        utils_discovery, "domains", wraps=utils_discovery.domains
+    ) as parse:
         utils_discovery.lineage_index(root, 300, True, False)
         assert parse.call_count == 1
     cache = next((tmp_path / ".cert_utils").glob("*.json"))
@@ -59,7 +63,9 @@ def test_cache_and_identical_copy(tmp_path: Path, monkeypatch: Any) -> None:
     assert index[str(configuration)]["account"] == "account-2"
     certificate = root / "archive/example/cert1.pem"
     certificate.write_bytes(certificate.read_bytes() + b"\n")
-    with patch.object(utils_discovery, "domains", wraps=utils_discovery.domains) as parse:
+    with patch.object(
+        utils_discovery, "domains", wraps=utils_discovery.domains
+    ) as parse:
         utils_discovery.lineage_index(root, 0, False, False)
         assert parse.call_count == 1
     configuration.unlink()
@@ -105,16 +111,24 @@ def test_overlap_and_key_correlation(tmp_path: Path) -> None:
         return_value={str(root / "renewal/example.conf"): entry},
     ):
         with patch.object(utils_discovery, "domains", return_value=["shared.example"]):
-            assert utils_discovery.discover(str(target), root, "exact", 0, False, True) == []
-            result = utils_discovery.discover(str(target), root, "overlap", 0, False, True)
-            assert result[0]["matching_domains"] == ["shared.example"]
-        with patch.object(utils_discovery, "domains", return_value=["unrelated.example"]):
             assert (
-                utils_discovery.discover(str(target), root, "overlap", 0, False, True) == []
+                utils_discovery.discover(str(target), root, "exact", 0, False, True)
+                == []
             )
-            assert utils_discovery.discover(str(target), root, "all", 0, False, True)[0][
-                "same_public_key"
-            ]
+            result = utils_discovery.discover(
+                str(target), root, "overlap", 0, False, True
+            )
+            assert result[0]["matching_domains"] == ["shared.example"]
+        with patch.object(
+            utils_discovery, "domains", return_value=["unrelated.example"]
+        ):
+            assert (
+                utils_discovery.discover(str(target), root, "overlap", 0, False, True)
+                == []
+            )
+            assert utils_discovery.discover(str(target), root, "all", 0, False, True)[
+                0
+            ]["same_public_key"]
 
 
 def test_cli_cache_precedence(monkeypatch: Any) -> None:
