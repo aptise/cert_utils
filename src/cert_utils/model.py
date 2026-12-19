@@ -104,6 +104,7 @@ class KeyTechnology(_mixin_mapping):
     _mapping = {
         1: "RSA",
         2: "EC",
+        3: "ML_DSA",
         11: "RSA_2048",
         12: "RSA_3072",
         13: "RSA_4096",
@@ -171,7 +172,7 @@ class NewKeyArgs(TypedDict, total=False):
     ]
     rsa_bits: Optional[Literal[2048, 3072, 4096]]
     ec_curve: Optional[Literal["P-256", "P-384", "P-521"]]
-    ml_dsa_variant: Optional[Literal[44,]]
+    ml_dsa_variant: Optional[Literal[44, 65, 87]]
 
 
 class CertificateData(TypedDict):

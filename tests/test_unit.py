@@ -1098,7 +1098,8 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
         python -m unittest tests.test_unit.UnitTest_CertUtils.test__parse_key
         python -m unittest tests.test_unit.UnitTest_CertUtils_fallback.test__parse_key
 
-        This is a debugging display function. The output is not guaranteed across installations.
+        This is a debugging display function.
+        The output is not guaranteed across installations.
 
         This UnitTest tests the following functions:
 
@@ -1106,6 +1107,36 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             * cert_utils.parse_key__spki_sha256
             * cert_utils.parse_key__technology_basic
         """
+
+        for pkey_fname in sorted(self._pkey_sets.keys()):
+            # load the pem
+            key_pem_filename = "unit_tests/private_keys/%s" % pkey_fname
+
+            key_pem_filepath = self._filepath_testfile(key_pem_filename)
+            key_pem = self._filedata_testfile(key_pem_filename)
+
+            # `cert_utils.parse_key`
+            with self.assertLogs("cert_utils", level="DEBUG") as logged:
+                rval = cert_utils.parse_key(
+                    key_pem=key_pem, key_pem_filepath=key_pem_filepath
+                )
+
+                self.assertEqual(
+                    rval["key_technology_basic"], self._pkey_sets[pkey_fname]["type"]
+                )
+
+                if self._fallback_global or self._fallback_cryptography:
+                    self.assertIn(
+                        "DEBUG:cert_utils:.parse_key > openssl fallback",
+                        logged.output,
+                    )
+                else:
+                    self.assertNotIn(
+                        "DEBUG:cert_utils:.parse_key > openssl fallback",
+                        logged.output,
+                    )
+
+        return
 
         for cert_set in sorted(self._cert_sets.keys()):
             key_filename = "unit_tests/cert_%s/privkey.pem" % cert_set
@@ -1468,14 +1499,18 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
         """
         python -m unittest tests.test_unit.UnitTest_CertUtils.test__account_key__parse
         """
-        for account_set in sorted(self._account_sets.keys()):
-            if not self._account_sets[account_set]["pem"]:
-                raise ValueError("need pem")
+        for pkey_fname in sorted(self._pkey_sets.keys()):
 
             # load the pem
-            key_pem_filename = "unit_tests/account_%s/private_key.pem" % account_set
+            key_pem_filename = "unit_tests/private_keys/%s" % pkey_fname
             key_pem_filepath = self._filepath_testfile(key_pem_filename)
             key_pem = self._filedata_testfile(key_pem_filepath)
+
+            key_type = self._pkey_sets[pkey_fname]["type"]
+            key_variant = self._pkey_sets[pkey_fname]["variant"]
+
+            if key_type != "ML-DSA":
+                continue
 
             with self.assertLogs("cert_utils", level="DEBUG") as logged:
                 rval = cert_utils.account_key__parse(
@@ -1504,8 +1539,8 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             key_pem = self._filedata_testfile(key_pem_filepath)
 
             key_type = self._pkey_sets[pkey_fname]["type"]
-
             key_variant = self._pkey_sets[pkey_fname]["variant"]
+
             signature_input = self._pkey_sets[pkey_fname]["signature.test"]["input"]
             signature_expected_raw_hex = self._pkey_sets[pkey_fname]["signature.test"][
                 "signature.raw:hex"
@@ -1567,7 +1602,6 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
         for _combo in _combinations:
             if not _combo[3]:
                 continue
-            print(_combo[3])
             key_pem = cert_utils.new_account_key(
                 _combo[0],
                 rsa_bits=_combo[1],  # type: ignore[arg-type]

@@ -8,6 +8,7 @@ from unittest.mock import patch
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import mldsa
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric import utils
 import pytest
@@ -22,12 +23,12 @@ from ._utils import PARAMS_ALG_ALL
 
 @pytest.fixture(scope="module", params=PARAMS_ALG_ALL)
 def account_key(request):
-    key: Union[rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey]
+    key: Union[rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey, mldsa.MLDSA44PrivateKey]
     if request.param.startswith("rsa"):
         key_size = int(request.param[-4:])
         key = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
         width = None
-    else:
+    elif request.param.startswith("p"):
         curves = {
             "p256": ec.SECP256R1(),
             "p384": ec.SECP384R1(),
@@ -35,6 +36,15 @@ def account_key(request):
         }
         key = ec.generate_private_key(curves[request.param])
         width = (key.key_size + 7) // 8
+    elif request.param.startswith("ml-dsa"):
+        keyclasses = {
+            "ml-dsa-44": mldsa.MLDSA44PrivateKey,
+            # "ml-dsa-65": mldsa.MLDSA65PrivateKey,
+            # "ml-dsa-87": mldsa.MLDSA87PrivateKey,
+        }
+        _keyclass = keyclasses[request.param]
+        key = _keyclass.generate()
+        width = None
     pem = key.private_bytes(
         serialization.Encoding.PEM,
         serialization.PrivateFormat.PKCS8,

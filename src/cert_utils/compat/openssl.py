@@ -9,6 +9,7 @@ from typing import Union
 
 # pypi
 import psutil
+from typing_extensions import Literal
 
 # local
 from .. import core
@@ -95,7 +96,6 @@ def _format_openssl_components(
     openssl = [1, 1, 1]
     issuer=C = US, O = Internet Security Research Group, CN = ISRG Root X2
     """
-    # print(core.openssl_version, data)
     if fieldset in ("issuer", "subject"):
         if fieldset == "issuer":
             if data.startswith("issuer= "):
@@ -194,12 +194,12 @@ def _openssl_cert__normalize_pem(cert_pem: str) -> str:
 
 
 def _openssl_spki_hash_cert(
-    key_technology_basic: str = "",
+    key_technology_basic: Literal["RSA", "EC", "ML-DSA"],
     cert_pem_filepath: str = "",
     as_b64: Optional[bool] = None,
 ) -> str:
     """
-    :param key_technology_basic: Is the key an "EC" or "RSA" key?
+    :param key_technology_basic: Is the key an "EC", "RSA" or "ML-DSA" key?
     :type key_technology_basic: str
     :param cert_pem_filepath: REQUIRED filepath to PEM Certificate.
                               Used for commandline OpenSSL fallback operations.
@@ -216,9 +216,9 @@ def _openssl_spki_hash_cert(
         openssl dgst -sha256 -binary | \
         openssl enc -base64
     """
-    if key_technology_basic not in ("EC", "RSA"):
-        raise ValueError("must submit `key_technology_basic`")
-    key_technology_basic = key_technology_basic.lower()
+    if key_technology_basic not in ("EC", "RSA", "ML-DSA"):
+        raise ValueError("must submit valid `key_technology_basic`")
+    _key_technology_basic = key_technology_basic.lower()
     if not cert_pem_filepath:
         raise FallbackError_FilepathRequired("Must submit `cert_pem_filepath`.")
     if core.openssl_version is None:
@@ -245,7 +245,7 @@ def _openssl_spki_hash_cert(
         p2 = psutil.Popen(
             [
                 core.openssl_path,
-                key_technology_basic,
+                _key_technology_basic,
                 "-pubin",
                 "-pubout",
                 "-outform",
@@ -311,12 +311,12 @@ def _openssl_spki_hash_cert(
 
 
 def _openssl_spki_hash_csr(
-    key_technology_basic: str = "",
+    key_technology_basic: Literal["RSA", "EC", "ML-DSA"],
     csr_pem_filepath: str = "",
     as_b64: Optional[bool] = None,
 ) -> str:
     """
-    :param key_technology_basic: Is the key an "EC" or "RSA" key?
+    :param key_technology_basic: Is the key an "EC", "RSA" or "ML-DSA" key?
     :type key_technology_basic: str
     :param csr_pem_filepath: REQUIRED filepath to PEM CSR.
                              Used for commandline OpenSSL fallback operations.
@@ -333,9 +333,9 @@ def _openssl_spki_hash_csr(
         openssl dgst -sha256 -binary | \
         openssl enc -base64
     """
-    if key_technology_basic not in ("EC", "RSA"):
-        raise ValueError("must submit `key_technology_basic`")
-    key_technology_basic = key_technology_basic.lower()
+    if key_technology_basic not in ("EC", "RSA", "ML-DSA"):
+        raise ValueError("must submit valid `key_technology_basic`")
+    _key_technology_basic = key_technology_basic.lower()
     if not csr_pem_filepath:
         raise FallbackError_FilepathRequired("Must submit `csr_pem_filepath`.")
     if core.openssl_version is None:
@@ -362,7 +362,7 @@ def _openssl_spki_hash_csr(
         p2 = psutil.Popen(
             [
                 core.openssl_path,
-                key_technology_basic,
+                _key_technology_basic,
                 "-pubin",
                 "-pubout",
                 "-outform",
@@ -427,12 +427,12 @@ def _openssl_spki_hash_csr(
 
 
 def _openssl_spki_hash_pkey(
-    key_technology_basic: str = "",
+    key_technology_basic: Literal["RSA", "EC", "ML-DSA"],
     key_pem_filepath: str = "",
     as_b64: Optional[bool] = None,
 ) -> str:
     """
-    :param key_technology_basic: Is the key an "EC" or "RSA" key?
+    :param key_technology_basic: Is the key an "EC", "RSA" or "ML-DSA" key?
     :type key_technology_basic: str
     :param key_pem_filepath: REQUIRED filepath to PEM encoded PrivateKey.
                              Used for commandline OpenSSL fallback operations.
@@ -448,9 +448,9 @@ def _openssl_spki_hash_pkey(
         openssl dgst -sha256 -binary | \
         openssl enc -base64
     """
-    if key_technology_basic not in ("EC", "RSA"):
-        raise ValueError("must submit `key_technology_basic`")
-    key_technology_basic = key_technology_basic.lower()
+    if key_technology_basic not in ("EC", "RSA", "ML-DSA"):
+        raise ValueError("must submit valid `key_technology_basic`")
+    _key_technology_basic = key_technology_basic.lower()
     if not key_pem_filepath:
         raise FallbackError_FilepathRequired("Must submit `key_pem_filepath`.")
     if core.openssl_version is None:
@@ -464,7 +464,7 @@ def _openssl_spki_hash_pkey(
         p1 = psutil.Popen(
             [
                 core.openssl_path,
-                key_technology_basic,
+                _key_technology_basic,
                 "-pubout",
                 "-outform",
                 "DER",
@@ -685,12 +685,12 @@ def csr_single_op__pem_filepath(
 
 
 def key_single_op__pem_filepath(
-    keytype: str = "RSA",
+    keytype: Literal["RSA", "EC", "ML-DSA"],
     pem_filepath: str = "",
     single_op: str = "",
 ) -> str:
     """
-    :param keytype: the type of key: RSA or EC
+    :param keytype: the type of key: RSA or EC or ML-DSA
     :type keytype: str
     :param pem_filepath: filepath to the PEM encoded Key
     :type pem_filepath: str
@@ -725,8 +725,8 @@ def key_single_op__pem_filepath(
         openssl ec -noout -modulus -in {KEY}
         openssl ec -noout -text -in {KEY}
     """
-    if keytype not in ("RSA", "EC"):
-        raise ValueError("keytype must be `RSA or EC`")
+    if keytype not in ("RSA", "EC", "ML-DSA"):
+        raise ValueError("keytype must be `RSA or EC or ML-DSA`")
     if single_op not in ("-check", "-modulus", "-text"):
         raise ValueError("invalid `single_op`")
     if not pem_filepath:
@@ -734,13 +734,19 @@ def key_single_op__pem_filepath(
     if core.openssl_version is None:
         core.check_openssl_version()
 
+    keytype_arg = keytype.lower()
+    if keytype_arg == "ml-dsa":
+        keytype_arg = "ec"
+
     with psutil.Popen(
-        [core.openssl_path, keytype.lower(), "-noout", single_op, "-in", pem_filepath],
+        [core.openssl_path, keytype_arg, "-noout", single_op, "-in", pem_filepath],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     ) as proc:
         data_bytes, err = proc.communicate()
         if not data_bytes:
+            if err == b"Not an RSA key\n":
+                raise OpenSslError_InvalidKey(err)
             if err.startswith(b"unknown option -check"):
                 raise OpenSslError_VersionTooLow(err)
             elif proc.returncode or err not in (
@@ -749,6 +755,7 @@ def key_single_op__pem_filepath(
             ):
                 # this happens, where some versions give an error and no data!
                 raise OpenSslError_InvalidKey(err)
+
         data_str = data_bytes.decode("utf8")
         data_str = data_str.strip()
     return data_str
@@ -842,7 +849,7 @@ def _cert_pubkey_technology__text(cert_text: str) -> Optional[TECHNOLOGY_RETURN_
     """
     :param cert_text: string extracted from a x509 document
     :type cert_text: str
-    :returns: Pubkey type: "RSA" or "EC"
+    :returns: Pubkey type: "RSA" or "EC" or "ML-DSA"
     :rtype: strfRE_openssl_x509_keytype_rsa
     """
     # `cert_text` is the output of of `openssl x509 -noout -text -in MYCERT `
@@ -853,7 +860,7 @@ def _csr_pubkey_technology__text(csr_text: str) -> Optional[TECHNOLOGY_RETURN_VA
     """
     :param csr_text: string extracted from a CSR document
     :type csr_text: str
-    :returns: Pubkey type: "RSA" or "EC"
+    :returns: Pubkey type: "RSA" or "EC" or "ML-DSA"
     :rtype: str
     """
     # `csr_text` is the output of of `openssl req -noout -text -in MYCERT`

@@ -155,7 +155,7 @@ def convert_binary_to_hex(input: bytes) -> str:
 
 
 def curve_to_nist(curve_name: str) -> str:
-    if curve_name == "secp256r1":
+    if curve_name in ("secp256r1", "prime256v1"):
         return "P-256"
     elif curve_name == "secp384r1":
         return "P-384"

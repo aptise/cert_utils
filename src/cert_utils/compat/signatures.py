@@ -190,7 +190,7 @@ def openssl_key_metrics(
         return "EC", key_size, key_width
 
     elif oid == b"`\x86H\x01e\x03\x04\x03\x11":
-        return "MLDSA", 44, None
+        return "ML_DSA", 44, None
 
     else:
-        raise ValueError(f"unsupported private key type: oid={oid}")
+        raise ValueError(f"unsupported private key type: oid={oid!r}")

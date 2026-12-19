@@ -11,7 +11,8 @@ import cert_utils
 
 PARAMS_ALG_EC: List[str] = ["p256", "p384", "p521"]
 PARAMS_ALG_RSA: List[str] = ["rsa2048", "rsa4096", "rsa3072"]
-PARAMS_ALG_ALL: List[str] = PARAMS_ALG_EC + PARAMS_ALG_RSA
+PARAMS_ALG_MLDSA: List[str] = ["ml-dsa-44"]
+PARAMS_ALG_ALL: List[str] = PARAMS_ALG_EC + PARAMS_ALG_RSA + PARAMS_ALG_MLDSA
 
 
 CERT_CA_SETS: Dict = {
