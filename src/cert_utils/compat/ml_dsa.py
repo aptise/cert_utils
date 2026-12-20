@@ -1,5 +1,6 @@
 import base64
 import hashlib
+from typing import Optional
 
 from typing_extensions import List
 
@@ -370,7 +371,7 @@ def _b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-def mldsa44_seed_to_jwk(seed_hex: str, kid: str | None = None) -> dict:
+def mldsa44_seed_to_jwk(seed_hex: str, kid: Optional[str] = None) -> dict:
     """Derive RFC 9964 JWK components (priv and pub) from a 32-byte ML-DSA-44 hex seed."""
     xi = bytes.fromhex(seed_hex)
     if len(xi) != 32:

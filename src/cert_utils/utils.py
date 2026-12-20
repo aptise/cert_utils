@@ -427,7 +427,7 @@ def _read_tlv(buf: bytes, offset: int = 0) -> tuple[int, bytes, int]:
 
 
 def load_mldsa44_private_key(
-    pem_str: str, password: bytes | None = None
+    pem_str: str, password: Optional[bytes] = None
 ) -> MLDSA44PrivateKey:
     """Load an ML-DSA-44 private key from PEM supporting RFC 9881 seed, both, and expanded formats."""
     pem_bytes = pem_str.replace("\\n", "\n").encode("utf-8")

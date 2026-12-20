@@ -2,6 +2,8 @@
 bridge until josepy supports these
 """
 
+from typing import Optional
+
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import mldsa
 import josepy as jose
@@ -48,7 +50,7 @@ class JWKMLDSA44(jwk.JWK):
 
     alg: str = json_util.field("alg", default="ML-DSA-44")
     pub: bytes = json_util.field("pub", encoder=jose.b64encode, decoder=jose.b64decode)
-    priv: bytes | None = json_util.field(
+    priv: Optional[bytes] = json_util.field(
         "priv",
         omitempty=True,
         default=None,
