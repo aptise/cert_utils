@@ -9,7 +9,6 @@ from typing import Union
 
 # pypi
 import psutil
-from typing_extensions import Literal
 
 # local
 from .. import core
@@ -20,6 +19,7 @@ from ..errors import OpenSslError_InvalidCSR
 from ..errors import OpenSslError_InvalidKey
 from ..errors import OpenSslError_VersionTooLow
 from ..utils import new_pem_tempfile
+from ..utils import SUPPORTED_TECHNOLOGIES
 from ..utils import TECHNOLOGY_RETURN_VALUES
 
 # ==============================================================================
@@ -194,7 +194,7 @@ def _openssl_cert__normalize_pem(cert_pem: str) -> str:
 
 
 def _openssl_spki_hash_cert(
-    key_technology_basic: Literal["RSA", "EC", "ML-DSA"],
+    key_technology_basic: SUPPORTED_TECHNOLOGIES,
     cert_pem_filepath: str = "",
     as_b64: Optional[bool] = None,
 ) -> str:
@@ -311,7 +311,7 @@ def _openssl_spki_hash_cert(
 
 
 def _openssl_spki_hash_csr(
-    key_technology_basic: Literal["RSA", "EC", "ML-DSA"],
+    key_technology_basic: SUPPORTED_TECHNOLOGIES,
     csr_pem_filepath: str = "",
     as_b64: Optional[bool] = None,
 ) -> str:
@@ -427,7 +427,7 @@ def _openssl_spki_hash_csr(
 
 
 def _openssl_spki_hash_pkey(
-    key_technology_basic: Literal["RSA", "EC", "ML-DSA"],
+    key_technology_basic: SUPPORTED_TECHNOLOGIES,
     key_pem_filepath: str = "",
     as_b64: Optional[bool] = None,
 ) -> str:
@@ -685,7 +685,7 @@ def csr_single_op__pem_filepath(
 
 
 def key_single_op__pem_filepath(
-    keytype: Literal["RSA", "EC", "ML-DSA"],
+    keytype: SUPPORTED_TECHNOLOGIES,
     pem_filepath: str = "",
     single_op: str = "",
 ) -> str:
@@ -842,6 +842,7 @@ def _x509_pubkey_technology__text(cert_text: str) -> Optional[TECHNOLOGY_RETURN_
             # TODO? better parsing
             return None
         return ("EC", (c,))
+    # TODO: MLDSA
     return None
 
 

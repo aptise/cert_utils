@@ -77,6 +77,7 @@ from .utils import jose_b64
 from .utils import new_data_tempfile
 from .utils import new_pem_tempfile
 from .utils import split_pem_chain
+from .utils import SUPPORTED_TECHNOLOGIES
 from .utils import TECHNOLOGY_RETURN_VALUES
 
 if TYPE_CHECKING:
@@ -732,7 +733,7 @@ def validate_key(
                 curve_name = curve_to_nist(key.curve.name)
                 return ("EC", (curve_name,))
             elif isinstance(key, conditionals.crypto_mldsa.MLDSA44PrivateKey):
-                return ("ML_DSA", (44,))
+                return ("ML-DSA", (44,))
             return None
         except Exception as exc:
             raise OpenSslError_InvalidKey(exc)
@@ -757,7 +758,7 @@ def validate_key(
 
         # !!!: ML-DSA-44
         if "ML-DSA-44 Private-Key:" in data_str:
-            return ("ML_DSA", (44,))
+            return ("ML-DSA", (44,))
 
         # !!!: RSA
         elif ("modulus:" in data_str) and (
@@ -1901,7 +1902,7 @@ def parse_key__technology_basic(
     key_pem: str,
     key_pem_filepath: Optional[str] = None,
     privatekey: Optional["_TYPES_CRYPTOGRAPHY_PRIVATEKEY"] = None,
-) -> Literal["EC", "RSA", "ML-DSA"]:
+) -> SUPPORTED_TECHNOLOGIES:
     """
     :param str key_pem: Key in PEM form
     :param str key_pem_filepath: Optional filepath to PEM.
@@ -3163,7 +3164,7 @@ def account_key__sign(
                 if (_type == "EC") and (_width is not None) and standardize_signature:
                     signature = _ecdsa_der_to_raw(signature, _width)
                 return signature
-        elif _type == "MLDSA":
+        elif _type == "ML-DSA":
             _tmpfile_data = new_data_tempfile(data)
             data_filepath = _tmpfile_data.name
             args = [
@@ -3327,7 +3328,7 @@ def account_key__verify(
                     raise OpenSslError_InvalidSignature(
                         (error or output).decode("utf8", errors="replace")
                     )
-        elif _type == "MLDSA":
+        elif _type == "ML-DSA":
             with psutil.Popen(
                 [
                     openssl_path,
@@ -3567,7 +3568,7 @@ def key_metrics_to_hash_arg(
             hash_arg = "-sha512"
         else:
             raise ValueError(f"unsupported EC key_variant: `{key_variant}`")
-    elif key_type == "MLDSA":
+    elif key_type == "ML-DSA":
         if key_variant == 44:
             hash_arg = "-sha256"
         elif key_variant == 65:
@@ -3575,7 +3576,7 @@ def key_metrics_to_hash_arg(
         elif key_variant == 87:
             hash_arg = "-sha256"
         else:
-            raise ValueError(f"unsupported MLDSA key_variant: `{key_variant}`")
+            raise ValueError(f"unsupported ML-DSA key_variant: `{key_variant}`")
     else:
         raise ValueError(f"unsupported key_type: `{key_type}`")
     return hash_arg

@@ -103,7 +103,8 @@ RE_ipv4 = re.compile(
 
 # (RSA, (4096,))
 # (EC, ("P-384",))
-TECHNOLOGY_RETURN_VALUES = Tuple[str, Tuple[Union[str, int]]]
+SUPPORTED_TECHNOLOGIES = Literal["EC", "RSA", "ML-DSA"]
+TECHNOLOGY_RETURN_VALUES = Tuple[SUPPORTED_TECHNOLOGIES, Tuple[Union[str, int]]]
 
 
 # ------------------------------------------------------------------------------

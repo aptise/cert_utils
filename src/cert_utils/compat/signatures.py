@@ -8,9 +8,9 @@ from typing import Optional
 from typing import Tuple
 
 import psutil
-from typing_extensions import Literal
 
 from ..errors import OpenSslError_InvalidKey
+from ..utils import SUPPORTED_TECHNOLOGIES
 
 
 def _read(data: bytes, offset: int, tag: int) -> Tuple[bytes, int]:
@@ -138,7 +138,7 @@ def get_rsa_key_bits(der_bytes: bytes) -> int:
 
 def openssl_key_metrics(
     openssl: str, filepath: str
-) -> Tuple[Literal["RSA", "EC", "ML_DSA"], int, Optional[int]]:
+) -> Tuple[SUPPORTED_TECHNOLOGIES, int, Optional[int]]:
     """Return [KeyType:str, KeySize, KeyWidth], using only the DER format."""
     # key_type: str
     with psutil.Popen(
@@ -190,7 +190,7 @@ def openssl_key_metrics(
         return "EC", key_size, key_width
 
     elif oid == b"`\x86H\x01e\x03\x04\x03\x11":
-        return "ML_DSA", 44, None
+        return "ML-DSA", 44, None
 
     else:
         raise ValueError(f"unsupported private key type: oid={oid!r}")

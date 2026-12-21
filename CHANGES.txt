@@ -14,6 +14,12 @@ TODO:
       Currently using a custom class while josepy is developing support.
     - Dropped Python3.7 & Python3.8 due to Cryptography requirements
     - Cleaned up Exception messages
+    - OpenSSL Fallback and Python 3.9 are deprecated and will be removed in the 2.0
+      release.  When this project was started, it solved the issue of "Cryptography is not
+      available" on all machines - but OpenSSL was available. Today, Cryptography is
+      readily available via Wheels - and the TLS ecosystem is moving towards requiring
+      features in OpenSSL 3.5.  This means the fallback is no longer necessary, and the
+      fallback could result in an OpenSSL 1.x series install.
 
 1.4.0
     - Add cert_info --version diagnostics on stderr: library version, Python
