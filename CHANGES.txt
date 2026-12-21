@@ -1,5 +1,25 @@
-Unreleased
+TODO:
+    validate_key - needs coverage
+    account_key_sign/verify - use tempfiles for mldsa
+
+1.5.0
     - Py3.15 added to test matrix
+    - Fixed a bug where the JWK algorithm for EC curves incorrectly defaulted to `ES256`
+      regardless of the utilized curve's size. The inner JWK payload was correct, but the
+      code to update the signed request was commented out.
+    - Support for ML-DSA-44 private keys; this requires raising the minimum version of
+      Cryptography to 48.0.0 - in which OpenSSL support for MLDSA signing was added (other
+      libraries were supported in 47.0.0).
+      Support for ML-DSA-65 and ML-DSA-87 is planned.
+      Currently using a custom class while josepy is developing support.
+    - Dropped Python3.7 & Python3.8 due to Cryptography requirements
+    - Cleaned up Exception messages
+    - OpenSSL Fallback and Python 3.9 are deprecated and will be removed in the 2.0
+      release.  When this project was started, it solved the issue of "Cryptography is not
+      available" on all machines - but OpenSSL was available. Today, Cryptography is
+      readily available via Wheels - and the TLS ecosystem is moving towards requiring
+      features in OpenSSL 3.5.  This means the fallback is no longer necessary, and the
+      fallback could result in an OpenSSL 1.x series install.
 
 1.4.0
     - Add cert_info --version diagnostics on stderr: library version, Python

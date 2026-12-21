@@ -1,5 +1,14 @@
 ==========================================================================================
 
+Idea:
+    create a wrapper for PrivateKey (and potentially Cert/CSR)
+    * instantiated with PEM or DER
+      * converts to DER
+    * parses the DER in Python to pull out the key technology, variant, and other details
+      * a structured dict
+    
+    This could remove a lot of OpenSSL backup and streamline cryptography usage
+
 
 Deferred / Outdated:
 

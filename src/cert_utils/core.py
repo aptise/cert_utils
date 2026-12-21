@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import warnings
 from typing import Any
+from typing import Callable
 from typing import Dict
 from typing import List
 from typing import Optional
@@ -31,6 +32,7 @@ from .compat.cryptography import _cryptography__public_key_spki_sha256
 from .compat.cryptography import _cryptography__public_key_technology
 from .compat.cryptography import _format_cryptography_components
 from .compat.cryptography import cryptography__cert_and_chain_from_fullchain
+from .compat.ml_dsa import mldsa44_seed_to_jwk
 from .compat.openssl import _cert_pubkey_technology__text
 from .compat.openssl import _cleanup_openssl_modulus
 from .compat.openssl import _csr_pubkey_technology__text
@@ -49,7 +51,7 @@ from .compat.openssl import RE_openssl_x509_subject
 from .compat.openssl import san_domains_from_text
 from .compat.openssl import serial_from_text
 from .compat.signatures import der_to_raw as _ecdsa_der_to_raw
-from .compat.signatures import openssl_key_width as _openssl_account_key_width
+from .compat.signatures import openssl_key_metrics
 from .compat.signatures import raw_to_der as _ecdsa_raw_to_der
 from .errors import CryptographyError
 from .errors import FallbackError_FilepathRequired
@@ -62,6 +64,7 @@ from .errors import OpenSslError_InvalidSignature
 from .errors import OpenSslError_VersionTooLow
 from .model import ALLOWED_BITS_RSA
 from .model import ALLOWED_CURVES_ECDSA
+from .model import ALLOWED_VARIANTS_MLDSA
 from .model import CertificateData
 from .model import CSRData
 from .model import KeyData
@@ -71,8 +74,10 @@ from .utils import cleanup_pem_text
 from .utils import convert_binary_to_hex
 from .utils import curve_to_nist
 from .utils import jose_b64
+from .utils import new_data_tempfile
 from .utils import new_pem_tempfile
 from .utils import split_pem_chain
+from .utils import SUPPORTED_TECHNOLOGIES
 from .utils import TECHNOLOGY_RETURN_VALUES
 
 if TYPE_CHECKING:
@@ -81,6 +86,9 @@ if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PublicKey
+    from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA44PrivateKey
+    from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+    from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA87PrivateKey
     from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
     from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
@@ -96,6 +104,9 @@ if TYPE_CHECKING:
     _TYPES_CRYPTOGRAPHY_KEYS = Union[
         EllipticCurvePrivateKey,
         EllipticCurvePublicKey,
+        MLDSA44PrivateKey,
+        MLDSA65PrivateKey,
+        MLDSA87PrivateKey,
         RSAPrivateKey,
         RSAPublicKey,
     ]
@@ -254,6 +265,12 @@ def check_openssl_version(replace: bool = False) -> List[int]:
         v = m.groups()[1]
         v = [int(i) for i in v.split(".")]
         openssl_version = v
+
+        if not (openssl_version[0] >= 3 and openssl_version[1] >= 5):
+            print("This library requires configuration against Openssl3.5 or higher.")
+        else:
+            pass
+
         _openssl_behavior = "a"  # default to old behavior
         # OpenSSL 1.1.1 doesn't need a tempfile for SANs
         if (v[0] >= 1) and (v[1] >= 1) and (v[2] >= 1):
@@ -261,6 +278,7 @@ def check_openssl_version(replace: bool = False) -> List[int]:
         elif v[0] == 3:
             # some regex are different, but the behavior should be the same
             _openssl_behavior = "b"
+
     return openssl_version
 
 
@@ -701,9 +719,10 @@ def validate_key(
     log.info("validate_key >")
     if conditionals.cryptography:
         if TYPE_CHECKING:
-            assert conditionals.crypto_serialization is not None
-            assert conditionals.crypto_rsa is not None
             assert conditionals.crypto_ec is not None
+            assert conditionals.crypto_mldsa is not None
+            assert conditionals.crypto_rsa is not None
+            assert conditionals.crypto_serialization is not None
         try:
             key = conditionals.crypto_serialization.load_pem_private_key(
                 key_pem.encode(), None
@@ -713,6 +732,8 @@ def validate_key(
             elif isinstance(key, conditionals.crypto_ec.EllipticCurvePrivateKey):
                 curve_name = curve_to_nist(key.curve.name)
                 return ("EC", (curve_name,))
+            elif isinstance(key, conditionals.crypto_mldsa.MLDSA44PrivateKey):
+                return ("ML-DSA", (44,))
             return None
         except Exception as exc:
             raise OpenSslError_InvalidKey(exc)
@@ -723,55 +744,61 @@ def validate_key(
     if openssl_version is None:
         check_openssl_version()
 
-    def _check_fallback(_technology: Literal["rsa", "ec"]) -> Optional[Union[int, str]]:
-        log.debug(".validate_key > openssl fallback: _check_fallback[%s]", _technology)
-        # openssl rsa -in {KEY} -check
-        try:
-            with psutil.Popen(
-                [openssl_path, _technology, "-in", key_pem_filepath, "-noout", "-text"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            ) as proc:
-                data_bytes, err = proc.communicate()
-                if not data_bytes:
-                    raise OpenSslError_InvalidKey(err)
-                data_str = data_bytes.decode("utf8")
+    # use the generic parser
+    # TODO: this could be replaced with parsing a DER encoding
+    with psutil.Popen(
+        [openssl_path, "pkey", "-in", key_pem_filepath, "-noout", "-text"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as proc:
+        data_bytes, err = proc.communicate()
+        if not data_bytes:
+            raise OpenSslError_InvalidKey(err)
+        data_str = data_bytes.decode("utf8")
 
-                if _technology == "rsa":
-                    _rsa_pattern = r"Private-Key:\s+\((\d+) bit, 2 primes\)\s"
-                    _matched = re.search(
-                        _rsa_pattern, data_str, re.MULTILINE | re.DOTALL
-                    )
-                    if _matched:
-                        _bits = int(_matched.groups()[0])
-                        return _bits
-                    raise OpenSslError_InvalidKey("trouble parsing")
-                elif _technology == "ec":
-                    _ec_pattern_a = r"ANS1 OID:\s+([\w]+)\s"
-                    _matched = re.search(
-                        _ec_pattern_a, data_str, re.MULTILINE | re.DOTALL
-                    )
-                    if _matched:
-                        _curve = _matched.groups()[0]
-                        return _curve
-                    _ec_pattern_b = r"NIST CURVE:\s+(P\-[\d]+)\s"
-                    _matched = re.search(
-                        _ec_pattern_b, data_str, re.MULTILINE | re.DOTALL
-                    )
-                    if _matched:
-                        _curve = _matched.groups()[0]
-                        return _curve
-                    raise OpenSslError_InvalidKey("trouble parsing")
+        # !!!: ML-DSA-44
+        if "ML-DSA-44 Private-Key:" in data_str:
+            return ("ML-DSA", (44,))
 
-        except OpenSslError_InvalidKey as exc:  # noqa: F841
-            return None
+        # !!!: RSA
+        elif ("modulus:" in data_str) and (
+            "publicExponent: 65537 (0x10001)" in data_str
+        ):
+            if ("Private-Key: (1024 bit, 2 primes)") in data_str:
+                return ("RSA", (1024,))
+            elif ("Private-Key: (2048 bit, 2 primes)") in data_str:
+                return ("RSA", (2048,))
+            elif ("Private-Key: (3072 bit, 2 primes)") in data_str:
+                return ("RSA", (3072,))
+            elif ("Private-Key: (4096 bit, 2 primes)") in data_str:
+                return ("RSA", (4096,))
 
-    _rsa_bits = _check_fallback("rsa")
-    if _rsa_bits:
-        return ("RSA", (_rsa_bits,))
-    _ec_curve = _check_fallback("ec")
-    if _ec_curve:
-        return ("EC", (_ec_curve,))
+        # !!!: ECDSA
+        elif "NIST CURVE:" in data_str:
+            _supported_ecs = {
+                "prime256v1": [  # EC-256
+                    "Private-Key: (256 bit)",
+                    "ASN1 OID: prime256v1",
+                    "NIST CURVE: P-256",
+                ],
+                "secp384r1": [  # EC-384
+                    "Private-Key: (384 bit)",
+                    "ASN1 OID: secp384r1",
+                    "NIST CURVE: P-384",
+                ],
+                "secp521r1": [  # EC-521
+                    "Private-Key: (521 bit)",
+                    "ASN1 OID: secp521r1",
+                    "NIST CURVE: P-521",
+                ],
+            }
+            for curve_name in _supported_ecs.keys():
+                markers_found = [
+                    (marker in data_str) for marker in _supported_ecs[curve_name]
+                ]
+                if all((markers_found)):
+                    nist = curve_to_nist(curve_name)
+                    return ("EC", (nist,))
 
     raise OpenSslError_InvalidKey()
 
@@ -1351,7 +1378,7 @@ def parse_cert__spki_sha256(
                 raise ValueError("Could not parse key_technology for backup")
             key_technology_basic = key_technology[0]
         spki_sha256 = _openssl_spki_hash_cert(
-            key_technology_basic=key_technology_basic,
+            key_technology_basic=key_technology_basic,  # type: ignore[arg-type]
             cert_pem_filepath=cert_pem_filepath,
             as_b64=as_b64,
         )
@@ -1719,7 +1746,7 @@ def parse_csr__spki_sha256(
                 raise ValueError("Could not parse key_technology for backup")
             key_technology_basic = _key_technology[0]
         spki_sha256 = _openssl_spki_hash_csr(
-            key_technology_basic=key_technology_basic,
+            key_technology_basic=key_technology_basic,  # type: ignore[arg-type]
             csr_pem_filepath=csr_pem_filepath,
             as_b64=as_b64,
         )
@@ -1859,7 +1886,7 @@ def parse_key__spki_sha256(
                 key_pem=key_pem, key_pem_filepath=key_pem_filepath
             )
         spki_sha256 = _openssl_spki_hash_pkey(
-            key_technology_basic=key_technology_basic,
+            key_technology_basic=key_technology_basic,  # type: ignore[arg-type]
             key_pem_filepath=key_pem_filepath,
             as_b64=as_b64,
         )
@@ -1875,7 +1902,7 @@ def parse_key__technology_basic(
     key_pem: str,
     key_pem_filepath: Optional[str] = None,
     privatekey: Optional["_TYPES_CRYPTOGRAPHY_PRIVATEKEY"] = None,
-) -> Literal["EC", "RSA"]:
+) -> SUPPORTED_TECHNOLOGIES:
     """
     :param str key_pem: Key in PEM form
     :param str key_pem_filepath: Optional filepath to PEM.
@@ -1888,6 +1915,7 @@ def parse_key__technology_basic(
     if conditionals.cryptography:
         if TYPE_CHECKING:
             assert conditionals.crypto_ec is not None
+            assert conditionals.crypto_mldsa is not None
             assert conditionals.crypto_rsa is not None
             assert conditionals.crypto_serialization is not None
         if not privatekey:
@@ -1895,36 +1923,104 @@ def parse_key__technology_basic(
                 key_pem.encode(), None
             )
         assert privatekey is not None  # nest under `if TYPE_CHECKING` not needed
-        if isinstance(privatekey, conditionals.crypto_rsa.RSAPrivateKey):
-            # return ("RSA", (privatekey.key_size,))
-            return "RSA"
-        elif isinstance(privatekey, conditionals.crypto_ec.EllipticCurvePrivateKey):
+        if isinstance(privatekey, conditionals.crypto_ec.EllipticCurvePrivateKey):
             # curve_name = curve_to_nist(privatekey.curve.name)
             # return ("EC", (curve_name,))
             return "EC"
+        elif isinstance(
+            privatekey,
+            (
+                conditionals.crypto_mldsa.MLDSA44PrivateKey,
+                conditionals.crypto_mldsa.MLDSA65PrivateKey,
+                conditionals.crypto_mldsa.MLDSA87PrivateKey,
+            ),
+        ):
+            return "ML-DSA"
+        elif isinstance(privatekey, conditionals.crypto_rsa.RSAPrivateKey):
+            # return ("RSA", (privatekey.key_size,))
+            return "RSA"
         raise OpenSslError_InvalidKey("I don't know what kind of key this is")
+
     log.debug(".parse_key__technology_basic > openssl fallback")
+    if openssl_version is None:
+        check_openssl_version()
+
     tmpfile_pem = None
     try:
         if not key_pem_filepath:
             tmpfile_pem = new_pem_tempfile(key_pem)
             key_pem_filepath = tmpfile_pem.name
-        try:
-            _checked = key_single_op__pem_filepath(  # noqa: F841
-                "RSA", key_pem_filepath, "-check"
-            )
-            return "RSA"
-        except OpenSslError_InvalidKey as exc1:  # noqa: F841
-            try:
-                _checked = key_single_op__pem_filepath(  # noqa: F841
-                    "EC", key_pem_filepath, "-check"
-                )
-                # TODO - parse curve
+
+        """
+        Previously, we could do...
+
+            openssl rsa /path/to/file -check
+            openssl ec /path/to/file -check
+
+        Unfortunately, ML-DSA keys pass as EC keys
+        Now, run asn1parse, and inspect the output
+
+        """
+
+        with psutil.Popen(
+            [openssl_path, "asn1parse", "-i", "-in", key_pem_filepath],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as proc:
+            data_bytes, err = proc.communicate()
+            if not data_bytes or err:
+                raise OpenSslError_InvalidKey(err)
+            data_str = data_bytes.decode("utf8")
+            data_str = data_str.strip()
+            if ":id-ecPublicKey" in data_str:
+                # :prime256v1
+                # :secp384r1
+                # :secp521r1
                 return "EC"
-            except OpenSslError_VersionTooLow as exc2:  # noqa: F841
-                # TODO: make this conditional
-                # i doubt many people have old versions but who knows?
-                raise
+
+            elif ":prime256v1" in data_str:
+                return "EC"
+
+            elif ":secp256v1" in data_str:
+                return "EC"
+
+            elif ":secp384r1" in data_str:
+                return "EC"
+
+            elif ":secp521r1" in data_str:
+                return "EC"
+
+            elif ":ML-DSA-44" in data_str:
+                return "ML-DSA"
+
+            elif ":rsaEncryption" in data_str:
+                return "RSA"
+
+            elif "0:d=0  hl=4 l= 604 cons: SEQUENCE" in data_str:
+                # RSA:1024
+                return "RSA"
+
+            elif "0:d=0  hl=4 l= 606 cons: SEQUENCE" in data_str:
+                # RSA:1024
+                return "RSA"
+
+            elif "0:d=0  hl=4 l=1188 cons: SEQUENCE" in data_str:
+                # RSA-2048 (standard)
+                return "RSA"
+
+            elif "0:d=0  hl=4 l=1215 cons: SEQUENCE" in data_str:
+                # RSA-2048 (non-standard)
+                return "RSA"
+
+            elif "0:d=0  hl=4 l= 1764 cons: SEQUENCE" in data_str:
+                # RSA:3072
+                return "RSA"
+
+            elif "0:d=0  hl=4 l= 2340 cons: SEQUENCE" in data_str:
+                # RSA:4096
+                return "RSA"
+
+        raise OpenSslError_InvalidKey("I don't know what kind of key this is")
     except Exception as exc0:  # noqa: F841
         raise
     finally:
@@ -1964,6 +2060,7 @@ def parse_key(
     if conditionals.cryptography:
         if TYPE_CHECKING:
             assert conditionals.crypto_ec is not None
+            assert conditionals.crypto_mldsa is not None
             assert conditionals.crypto_rsa is not None
             assert conditionals.crypto_serialization is not None
         try:
@@ -1987,6 +2084,16 @@ def parse_key(
         elif isinstance(privkey, conditionals.crypto_ec.EllipticCurvePrivateKey):
             rval["key_technology_basic"] = "EC"
             # EC key relationships use spki_sha256; EC keys have no RSA modulus.
+
+        elif isinstance(
+            privkey,
+            (
+                conditionals.crypto_mldsa.MLDSA44PrivateKey,
+                conditionals.crypto_mldsa.MLDSA65PrivateKey,
+                conditionals.crypto_mldsa.MLDSA87PrivateKey,
+            ),
+        ):
+            rval["key_technology_basic"] = "ML-DSA"
 
         rval["spki_sha256"] = parse_key__spki_sha256(
             key_pem="",
@@ -2024,7 +2131,7 @@ def parse_key(
         rval["text"] = key_single_op__pem_filepath(
             _key_technology_basic, key_pem_filepath, "-text"
         )
-        if _key_technology_basic in ("RSA", "EC"):
+        if _key_technology_basic in ("RSA", "EC", "ML-DSA"):
             # rval["spki_sha256"] = _openssl_spki_hash_pkey(key_technology=_key_technology, key_pem_filepath=key_pem_filepath, as_b64=False)
             rval["spki_sha256"] = parse_key__spki_sha256(
                 key_pem=key_pem,
@@ -2050,45 +2157,64 @@ def parse_key(
 
 def new_account_key(
     key_technology_id: Union[
-        Literal[KeyTechnologyEnum.RSA, KeyTechnologyEnum.EC], Literal[1, 2]
+        Literal[KeyTechnologyEnum.RSA, KeyTechnologyEnum.EC, KeyTechnologyEnum.ML_DSA],
+        Literal[
+            1,
+            2,
+            3,
+        ],
     ] = KeyTechnologyEnum.RSA,
-    rsa_bits: Optional[Literal[2048, 3072, 4096]] = 2048,
-    ec_curve: Optional[Literal["P-256", "P-384"]] = "P-256",
+    rsa_bits: Optional[Literal[2048, 3072, 4096]] = 3072,
+    ec_curve: Optional[Literal["P-256", "P-384", "P-521"]] = "P-384",
+    ml_dsa_variant: Optional[Literal[44, 65, 87]] = 44,
 ) -> str:
     """
     :param int key_technology_id: Key Technology type. Default: KeyTechnology.RSA
-    :param int rsa_bits: number of bits. default 2048
-    :param str ec_curve: default "P-256"
+    :param int rsa_bits: number of bits. default 3072
+    :param str ec_curve: default "P-384"
+    :param str ml_dsa_variant: default 44
     :returns: AccountKey in PEM format
     :rtype: str
     """
     if key_technology_id in (KeyTechnologyEnum.RSA, KeyTechnology.RSA):
         if rsa_bits not in ALLOWED_BITS_RSA:
             raise ValueError(
-                "LetsEncrypt only supports RSA keys with bits: %s" % ALLOWED_BITS_RSA
+                f"cert_utils only supports RSA with bits: `{ALLOWED_BITS_RSA}`; invalid bits: `{rsa_bits}`."
             )
+
         return new_key_rsa(bits=rsa_bits)
     elif key_technology_id in (KeyTechnologyEnum.EC, KeyTechnology.EC):
         if ec_curve not in ALLOWED_CURVES_ECDSA:
             raise ValueError(
-                "LetsEncrypt only supports EC with curves: %s" % ALLOWED_CURVES_ECDSA
+                f"cert_utils only supports EC with curves: `{ALLOWED_CURVES_ECDSA}`; invalid curve: `{ec_curve}`."
             )
         return new_key_ec(curve=ec_curve)
+    elif key_technology_id in (KeyTechnologyEnum.ML_DSA, KeyTechnology.ML_DSA):
+        if ml_dsa_variant not in ALLOWED_VARIANTS_MLDSA:
+            raise ValueError(
+                f"cert_utils only supports ML_DSA with variants: `{ALLOWED_VARIANTS_MLDSA}`; invalid variant: `{ml_dsa_variant}`."
+            )
+        return new_key_mldsa(variant=ml_dsa_variant)
     else:
         raise ValueError("invalid `key_technology_id`")
 
 
 def new_private_key(
     key_technology_id: Union[
-        Literal[KeyTechnologyEnum.RSA, KeyTechnologyEnum.EC], Literal[1, 2]
+        Literal[KeyTechnologyEnum.RSA, KeyTechnologyEnum.EC, KeyTechnologyEnum.ML_DSA],
+        Literal[1, 2, 3],
     ],
-    rsa_bits: Optional[Union[Literal[2048], Literal[3072], Literal[4096]]] = 2048,
-    ec_curve: Optional[Union[Literal["P-256"], Literal["P-384"]]] = "P-384",
+    rsa_bits: Optional[Union[Literal[2048], Literal[3072], Literal[4096]]] = 3072,
+    ec_curve: Optional[
+        Union[Literal["P-256"], Literal["P-384"], Literal["P-521"]]
+    ] = "P-384",
+    ml_dsa_variant: Optional[Literal[44, 65, 87]] = 44,
 ) -> str:
     """
     :param key_technology_id: Required key technology (enum or legacy integer).
-    :param int rsa_bits: number of bits. default 2048
-    :param str ec_curve: ec curve. default P-256
+    :param int rsa_bits: number of bits. default 3072
+    :param str ec_curve: ec curve. default P-384
+    :param str ml_dsa_variant: default 44
     :returns: PrivateKey in PEM format
     :rtype: str
     """
@@ -2098,12 +2224,15 @@ def new_private_key(
     elif key_technology_id in (KeyTechnologyEnum.EC, KeyTechnology.EC):
         kwargs_ec = {"curve": ec_curve} if ec_curve else {}
         return new_key_ec(**kwargs_ec)
+    elif key_technology_id in (KeyTechnologyEnum.ML_DSA, KeyTechnology.ML_DSA):
+        kwargs_mldsa = {"variant": ml_dsa_variant} if ml_dsa_variant else {}
+        return new_key_mldsa(**kwargs_mldsa)
     else:
         raise ValueError("invalid `key_technology_id`")
 
 
 def new_key_ec(
-    curve: Union[Literal["P-256"], Literal["P-384"]] = "P-256",
+    curve: Union[Literal["P-256"], Literal["P-384"], Literal["P-521"]] = "P-384",
 ) -> str:
     """
     This routine will use cryptography if available.
@@ -2117,8 +2246,7 @@ def new_key_ec(
     log.debug(".new_key_ec > curve = %s", curve)
     if curve not in ALLOWED_CURVES_ECDSA:
         raise ValueError(
-            "LetsEncrypt only supports ECDSA keys with curves: %s; not %s"
-            % (ALLOWED_CURVES_ECDSA, curve)
+            f"cert_utils only supports EC with curves: `{ALLOWED_CURVES_ECDSA}`; invalid curve: `{curve}`."
         )
 
     if conditionals.cryptography:
@@ -2133,6 +2261,10 @@ def new_key_ec(
         elif curve == "P-384":
             key = conditionals.crypto_ec.generate_private_key(
                 conditionals.crypto_ec.SECP384R1()
+            )
+        elif curve == "P-521":
+            key = conditionals.crypto_ec.generate_private_key(
+                conditionals.crypto_ec.SECP521R1()
             )
         key_pem = key.private_bytes(
             encoding=conditionals.crypto_serialization.Encoding.PEM,
@@ -2151,6 +2283,8 @@ def new_key_ec(
         _openssl_curve = "secp256r1"
     elif curve == "P-384":
         _openssl_curve = "secp384r1"
+    elif curve == "P-521":
+        _openssl_curve = "secp521r1"
     else:
         raise ValueError("invalid curve")
     # openssl ecparam -name prime256v1 -genkey -noout -out private-key.pem
@@ -2160,6 +2294,82 @@ def new_key_ec(
 
     with psutil.Popen(
         [openssl_path, "ecparam", "-name", _openssl_curve, "-genkey", "-noout"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as proc:
+        data_bytes, err = proc.communicate()
+        if not data_bytes:
+            raise OpenSslError_InvalidKey(err)
+        key_pem_str = data_bytes.decode("utf8")
+        key_pem_str = cleanup_pem_text(key_pem_str)
+        try:
+            # we need a tmpfile to validate it
+            tmpfile_pem = new_pem_tempfile(key_pem_str)
+            # this will raise an error on fails
+            key_technology = validate_key(  # noqa: F841
+                key_pem=key_pem_str, key_pem_filepath=tmpfile_pem.name
+            )
+        finally:
+            tmpfile_pem.close()
+    return key_pem_str
+
+
+def new_key_mldsa(
+    variant: Optional[Literal[44, 65, 87]] = 44,
+) -> str:
+    """
+    This routine will use cryptography if available.
+    If not, openssl is used via subprocesses
+
+    :param int variant: ML_DSA variant; default 44
+    :returns: ML-DSA Key in PEM format
+    :rtype: str
+    """
+    log.info("new_key_mldsa >")
+
+    if variant not in (44, 65, 87):
+        raise ValueError(
+            f"cert_utils only supports ML_DSA with variants: `{ALLOWED_VARIANTS_MLDSA}`; invalid variant: `{variant}`."
+        )
+
+    if conditionals.cryptography:
+        if TYPE_CHECKING:
+            assert conditionals.crypto_mldsa is not None
+            assert conditionals.crypto_serialization is not None
+        if variant == 44:
+            key = conditionals.crypto_mldsa.MLDSA44PrivateKey.generate()
+        elif variant == 65:
+            key = conditionals.crypto_mldsa.MLDSA65PrivateKey.generate()
+        elif variant == 87:
+            key = conditionals.crypto_mldsa.MLDSA87PrivateKey.generate()
+        key_pem = key.private_bytes(
+            encoding=conditionals.crypto_serialization.Encoding.PEM,
+            format=conditionals.crypto_serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=conditionals.crypto_serialization.NoEncryption(),
+        )
+        # load it: openssl_crypto.load_privatekey(openssl_crypto.FILETYPE_PEM, key_pem)
+        key_pem_str = key_pem.decode("utf8")
+        key_pem_str = cleanup_pem_text(key_pem_str)
+        return key_pem_str
+
+    log.debug(".new_key_mldsa > openssl fallback")
+    if openssl_version is None:
+        check_openssl_version()
+
+    # BAD - makes serialized keys
+    #     openssl genpkey -algorithm ML-DSA-44 -out ml-dsa-44.pem
+    # GOOD - seed only
+    #     openssl genpkey -algorithm ML-DSA-44 -provparam ml-dsa.output_formats=seed-only -out ml-dsa-44.pem
+    with psutil.Popen(
+        # [openssl_path, "genpkey", "-algorithm", "ML-DSA-44", "-provparam", "ml-dsa.output_formats=seed-only"],
+        [
+            openssl_path,
+            "genpkey",
+            "-algorithm",
+            "ML-DSA-%s" % variant,
+            "-provparam",
+            "ml-dsa.output_formats=seed-only",
+        ],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     ) as proc:
@@ -2195,8 +2405,7 @@ def new_key_rsa(
     log.debug(".new_key_rsa > bits = %s", bits)
     if bits not in ALLOWED_BITS_RSA:
         raise ValueError(
-            "LetsEncrypt only supports RSA keys with bits: %s; not %s"
-            % (str(ALLOWED_BITS_RSA), bits)
+            f"cert_utils only supports RSA with bits: `{ALLOWED_BITS_RSA}`; invalid bits: `{bits}`."
         )
     if conditionals.cryptography:
         if TYPE_CHECKING:
@@ -2628,8 +2837,8 @@ def account_key__parse(
     key_pem_filepath: Optional[str] = None,
 ) -> Tuple[Dict[str, str], str, str]:
     """
-    :param key_pem: (required) the RSA Key in PEM format
-    :param key_pem_filepath: Optional filepath to a PEM encoded RSA account key file.
+    :param key_pem: (required) the Account Key in PEM format
+    :param key_pem_filepath: Optional filepath to a PEM encoded account key file.
                              Only used for commandline OpenSSL fallback operations.
     :returns: jwk, thumbprint, alg
     :rtype: list
@@ -2637,24 +2846,47 @@ def account_key__parse(
     This routine will use cryptography if available.
     If not, openssl is used via subprocesses
 
+    AccountKey can be: RSA, EC, ML-DSA
+
     This includes code from acme-tiny [https://github.com/diafygi/acme-tiny]
     acme-tiny is released under the MIT license and Copyright (c) 2015 Daniel Roesler
     """
     log.info("account_key__parse >")
+
+    hash_function: Callable
+
+    # josepy's `thumbprint` defaults to SHA256
+    # that works for RSA, but EC needs to scale up
     _key_technology_basic = parse_key__technology_basic(
         key_pem=key_pem, key_pem_filepath=key_pem_filepath
     )
     if _key_technology_basic == "RSA":
         alg = "RS256"
     elif _key_technology_basic == "EC":
-        alg = "ES256"
+        alg = "*TBD*"
+        # ES256 = P-256 + SHA-256
+        # ES384 = P-384 and SHA-384
+        # ES512 = P-521 and SHA-512  # 21/12 not a typo
+    elif _key_technology_basic == "ML-DSA":
+        alg = "*TBD*"
     else:
         raise ValueError("invalid key_technology")
-    if conditionals.josepy:
+
+    if conditionals.josepy and conditionals.crypto_hashes:
+        hash_function = conditionals.crypto_hashes.SHA256
         if _key_technology_basic == "RSA":
             _jwk = conditionals.josepy.JWKRSA.load(key_pem.encode("utf8"))
             jwk = _jwk.public_key().fields_to_partial_json()
             jwk["kty"] = "RSA"
+            hash_function = conditionals.crypto_hashes.SHA256
+        elif _key_technology_basic == "ML-DSA":
+            from .compat import josepy as compat_josepy
+
+            _jwk = compat_josepy.JWKMLDSA44.load(key_pem.encode("utf8"))
+            jwk = _jwk.public_key().fields_to_partial_json()
+            jwk["kty"] = "AKP"
+            jwk["alg"] = "ML-DSA-44"
+            alg = "ML-DSA-44"
         elif _key_technology_basic == "EC":
             _jwk = conditionals.josepy.JWKEC.load(key_pem.encode("utf8"))
             jwk = _jwk.public_key().fields_to_partial_json()
@@ -2664,17 +2896,26 @@ def account_key__parse(
                 {'crv': 'P-256',
                  'x': '...',
                  'y': '...'}
-            # is this needed?
+            """
             if jwk["crv"] == "P-256":
                 alg = "ES256"
+                hash_function = conditionals.crypto_hashes.SHA256
             elif jwk["crv"] == "P-384":
                 alg = "ES384"
+                hash_function = conditionals.crypto_hashes.SHA384
+            elif jwk["crv"] == "P-521":
+                alg = "ES512"
+                hash_function = conditionals.crypto_hashes.SHA512
             else:
                 raise ValueError("unknown curve")
-            """
+        else:
+            raise ValueError("x")
 
-        thumbprint = jose_b64(_jwk.thumbprint())
+        # josepy's `thumbprint` defaults to SHA256
+        thumbprint = jose_b64(_jwk.thumbprint(hash_function=hash_function))
+
         return jwk, thumbprint, alg
+
     log.debug(".account_key__parse > openssl fallback")
     if openssl_version is None:
         check_openssl_version()
@@ -2682,6 +2923,7 @@ def account_key__parse(
     _tmpfile = None
     try:
         if _key_technology_basic == "RSA":
+            hash_function = hashlib.sha256
             if key_pem_filepath is None:
                 _tmpfile = new_pem_tempfile(key_pem)
                 key_pem_filepath = _tmpfile.name
@@ -2746,12 +2988,19 @@ def account_key__parse(
                     nist = "P-256"
                 elif ans1.lower() == "secp384r1":
                     nist = "P-384"
+                elif ans1.lower() == "secp521r1":
+                    nist = "P-521"
             if nist == "P-256":
-                alg = "EC256"
+                alg = "ES256"
+                hash_function = hashlib.sha256
             elif nist == "P-384":
-                alg = "EC384"
+                alg = "ES384"
+                hash_function = hashlib.sha384
+            elif nist == "P-521":
+                alg = "ES512"
+                hash_function = hashlib.sha512
             else:
-                raise ValueError("unknown curve")
+                raise ValueError("Could not detect `nist``")
             _pub_hex = pub_hex.replace(":", "")
             # this is a compressed key and we should never see it in this context
             assert len(_pub_hex) > 66
@@ -2765,9 +3014,52 @@ def account_key__parse(
                 "y": y,
             }
             _accountkey_json = json.dumps(jwk, sort_keys=True, separators=(",", ":"))
+        elif _key_technology_basic == "ML-DSA":
+            if key_pem_filepath is None:
+                _tmpfile = new_pem_tempfile(key_pem)
+                key_pem_filepath = _tmpfile.name
+            with psutil.Popen(
+                [
+                    openssl_path,
+                    "ec",
+                    "-in",
+                    key_pem_filepath,
+                    "-noout",
+                    "-text",
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as proc:
+                data_bytes, err = proc.communicate()
+                data_str = data_bytes.decode("utf8")
+                assert data_str
+
+            if data_str.startswith("ML-DSA-44 Private-Key:"):
+                alg = "ML-DSA-44"
+            elif data_str.startswith("ML-DSA-65 Private-Key:"):
+                alg = "ML-DSA-65"
+            elif data_str.startswith("ML-DSA-87 Private-Key:"):
+                alg = "ML-DSA-87"
+
+            seed_pattern = r"seed:[\s]+?([a-f0-9\:\s]+?)priv:\n?"
+            _matched = re.search(seed_pattern, data_str, re.MULTILINE | re.DOTALL)
+            if not _matched:
+                raise ValueError("Could not detect `seed``")
+            seed_hex = _matched.groups()[0]
+            seed_hex = "".join([i.strip() for i in seed_hex.split("\n")])
+            _seed_hex = seed_hex.replace(":", "")
+            hash_function = hashlib.sha256
+
+            # TODO: can we pull the pub/priv from the openssl data instead?
+            jwk = mldsa44_seed_to_jwk(_seed_hex)
+
+            _accountkey_json = json.dumps(jwk, sort_keys=True, separators=(",", ":"))
+
         else:
-            raise ValueError("invalid key_technology")
-        thumbprint = jose_b64(hashlib.sha256(_accountkey_json.encode("utf8")).digest())
+            raise ValueError(f"invalid key_technology: `{_key_technology_basic}`")
+
+        thumbprint = jose_b64(hash_function(_accountkey_json.encode("utf8")).digest())
         return jwk, thumbprint, alg
     finally:
         if _tmpfile:
@@ -2795,20 +3087,26 @@ def account_key__sign(
     log.info("account_key__sign >")
     if not isinstance(data, bytes):
         data = data.encode()
+    hash_function: Optional[Callable]
     if conditionals.cryptography and conditionals.josepy:
         if TYPE_CHECKING:
             assert conditionals.crypto_ec is not None
             assert conditionals.crypto_hashes is not None
+            assert conditionals.crypto_mldsa is not None
             assert conditionals.crypto_rsa is not None
             assert conditionals.crypto_serialization is not None
             assert conditionals.crypto_utils is not None
+
         pkey = conditionals.crypto_serialization.load_pem_private_key(
             key_pem.encode(), None
         )
+        hash_function = pkey_to_crypto_hash_function(pkey)
         if isinstance(pkey, conditionals.crypto_ec.EllipticCurvePrivateKey):
+            if TYPE_CHECKING:
+                assert hash_function is not None
             signature = pkey.sign(  # type: ignore[union-attr, call-arg]
                 data,
-                conditionals.crypto_ec.ECDSA(conditionals.crypto_hashes.SHA256()),
+                conditionals.crypto_ec.ECDSA(hash_function()),
             )
             if standardize_signature:
                 # https://community.letsencrypt.org/t/debugging-pebble-ec-account-keys/231109/3
@@ -2820,10 +3118,23 @@ def account_key__sign(
                     length=length, byteorder="big"
                 )
         elif isinstance(pkey, conditionals.crypto_rsa.RSAPrivateKey):
+            if TYPE_CHECKING:
+                assert hash_function is not None
             signature = pkey.sign(  # type: ignore[union-attr, call-arg]
                 data,
                 conditionals.cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(),  # type: ignore[arg-type]
-                conditionals.crypto_hashes.SHA256(),
+                hash_function(),
+            )
+        elif isinstance(
+            pkey,
+            (
+                conditionals.crypto_mldsa.MLDSA44PrivateKey,
+                conditionals.crypto_mldsa.MLDSA65PrivateKey,
+                conditionals.crypto_mldsa.MLDSA87PrivateKey,
+            ),
+        ):
+            signature = pkey.sign(  # type: ignore[union-attr, call-arg]
+                data,
             )
         else:
             raise ValueError("unsupported private key type")
@@ -2833,26 +3144,54 @@ def account_key__sign(
         check_openssl_version()
 
     _tmpfile = None
+    _tmpfile_data = None
     try:
         if key_pem_filepath is None:
             _tmpfile = new_pem_tempfile(key_pem)
             key_pem_filepath = _tmpfile.name
-        width = _openssl_account_key_width(openssl_path, key_pem_filepath)
-        with psutil.Popen(
-            [openssl_path, "dgst", "-sha256", "-sign", key_pem_filepath],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        ) as proc:
-            signature, err = proc.communicate(data)
-            if proc.returncode != 0:
-                raise IOError("account_key__sign\n{0}".format(err))
-            if width is not None and standardize_signature:
-                signature = _ecdsa_der_to_raw(signature, width)
-            return signature
+        _type, _size, _width = openssl_key_metrics(openssl_path, key_pem_filepath)
+        if _type in ("RSA", "EC"):
+            hash_arg = key_metrics_to_hash_arg(_type, _size)
+            with psutil.Popen(
+                [openssl_path, "dgst", hash_arg, "-sign", key_pem_filepath],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as proc:
+                signature, err = proc.communicate(data)
+                if proc.returncode != 0:
+                    raise IOError("account_key__sign\n{0}".format(err))
+                if (_type == "EC") and (_width is not None) and standardize_signature:
+                    signature = _ecdsa_der_to_raw(signature, _width)
+                return signature
+        elif _type == "ML-DSA":
+            _tmpfile_data = new_data_tempfile(data)
+            data_filepath = _tmpfile_data.name
+            args = [
+                openssl_path,
+                "pkeyutl",
+                "-sign",
+                "-inkey",
+                key_pem_filepath,
+                "-in",
+                data_filepath,
+            ]
+            with psutil.Popen(
+                args,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as proc:
+                signature, err = proc.communicate(data)
+                if proc.returncode != 0:
+                    raise IOError("account_key__sign\n{0}".format(err))
+                return signature
+        raise ValueError("unsupported private key type")
     finally:
         if _tmpfile:
             _tmpfile.close()
+        if _tmpfile_data:
+            _tmpfile_data.close()
 
 
 def account_key__verify(
@@ -2881,17 +3220,22 @@ def account_key__verify(
         signature = signature.encode()
     if not isinstance(data, bytes):
         data = data.encode()
+    hash_function: Optional[Callable]
     if conditionals.cryptography and conditionals.josepy:
         if TYPE_CHECKING:
             assert conditionals.crypto_ec is not None
             assert conditionals.crypto_hashes is not None
+            assert conditionals.crypto_mldsa is not None
             assert conditionals.crypto_rsa is not None
             assert conditionals.crypto_serialization is not None
             assert conditionals.crypto_utils is not None
         pkey = conditionals.crypto_serialization.load_pem_private_key(
             key_pem.encode(), None
         )
+        hash_function = pkey_to_crypto_hash_function(pkey)
         if isinstance(pkey, conditionals.crypto_ec.EllipticCurvePrivateKey):
+            if TYPE_CHECKING:
+                assert hash_function is not None
             if standardize_signature:
                 # https://community.letsencrypt.org/t/debugging-pebble-ec-account-keys/231109/3
                 # https://github.com/certbot/josepy/blob/2731969a8460a3ae0dcbcdc65be772385eb4a89e/src/josepy/jwa.py#L168
@@ -2909,22 +3253,38 @@ def account_key__verify(
             pkey.public_key().verify(
                 signature,
                 data,
-                conditionals.crypto_ec.ECDSA(conditionals.crypto_hashes.SHA256()),
+                conditionals.crypto_ec.ECDSA(hash_function()),
+            )
+        elif isinstance(
+            pkey,
+            (
+                conditionals.crypto_mldsa.MLDSA44PrivateKey,
+                conditionals.crypto_mldsa.MLDSA65PrivateKey,
+                conditionals.crypto_mldsa.MLDSA87PrivateKey,
+            ),
+        ):
+            pkey.public_key().verify(
+                signature,
+                data,
             )
         elif isinstance(pkey, conditionals.crypto_rsa.RSAPrivateKey):
+            if TYPE_CHECKING:
+                assert hash_function is not None
             pkey.public_key().verify(
                 signature,
                 data,
                 conditionals.cryptography.hazmat.primitives.asymmetric.padding.PKCS1v15(),  # type: ignore[arg-type]
-                conditionals.crypto_hashes.SHA256(),
+                hash_function(),
             )
         else:
             raise ValueError("unsupported private key type")
         return None
+
     log.debug(".account_key__verify > openssl fallback")
     if openssl_version is None:
         check_openssl_version()
     with tempfile.TemporaryDirectory(prefix="cert-utils-verify-") as folder:
+        # write the key
         if key_pem_filepath is None:
             key_pem_filepath = os.path.join(folder, "key.pem")
             descriptor = os.open(
@@ -2932,31 +3292,66 @@ def account_key__verify(
             )
             with os.fdopen(descriptor, "wb") as key_file:
                 key_file.write(key_pem.encode())
-        width = _openssl_account_key_width(openssl_path, key_pem_filepath)
-        if width is not None and standardize_signature:
-            signature = _ecdsa_raw_to_der(signature, width)
-        signature_path = os.path.join(folder, "signature.bin")
-        with open(signature_path, "wb") as signature_file:
+        # write the data | already bytes
+        data_filepath = os.path.join(folder, "data.bin")
+        with open(data_filepath, "wb") as data_file:
+            data_file.write(data)
+        # write the signature | already bytes
+        _type, _size, _width = openssl_key_metrics(openssl_path, key_pem_filepath)
+        if (_type == "EC") and (_width is not None) and standardize_signature:
+            signature = _ecdsa_raw_to_der(signature, _width)
+        signature_filepath = os.path.join(folder, "signature.bin")
+        with open(signature_filepath, "wb") as signature_file:
             signature_file.write(signature)
-        with psutil.Popen(
-            [
-                openssl_path,
-                "dgst",
-                "-sha256",
-                "-prverify",
-                key_pem_filepath,
-                "-signature",
-                signature_path,
-            ],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        ) as proc:
-            output, error = proc.communicate(data)
-            if proc.returncode:
-                raise OpenSslError_InvalidSignature(
-                    (error or output).decode("utf8", errors="replace")
-                )
+
+        if _type in ("RSA", "EC"):
+            # compute the hash option
+            hash_arg = key_metrics_to_hash_arg(_type, _size)
+
+            with psutil.Popen(
+                [
+                    openssl_path,
+                    "dgst",
+                    hash_arg,
+                    "-prverify",
+                    key_pem_filepath,
+                    "-signature",
+                    signature_filepath,
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as proc:
+                output, error = proc.communicate(data)
+                # "Verified OK\n"
+                if proc.returncode:
+                    raise OpenSslError_InvalidSignature(
+                        (error or output).decode("utf8", errors="replace")
+                    )
+        elif _type == "ML-DSA":
+            with psutil.Popen(
+                [
+                    openssl_path,
+                    "pkeyutl",
+                    "-verify",
+                    "-pubin",
+                    "-inkey",
+                    key_pem_filepath,
+                    "-in",
+                    data_filepath,
+                    "-sigfile",
+                    signature_filepath,
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as proc:
+                output, error = proc.communicate(data)
+                # 'Signature Verified Successfully\n'
+                if proc.returncode:
+                    raise OpenSslError_InvalidSignature(
+                        (error or output).decode("utf8", errors="replace")
+                    )
     return None
 
 
@@ -3116,3 +3511,72 @@ def ari_construct_identifier(
 
 
 # ------------------------------------------------------------------------------
+
+
+def pkey_to_crypto_hash_function(
+    pkey: Union[
+        "EllipticCurvePrivateKey",
+        "RSAPrivateKey",
+        "MLDSA44PrivateKey",
+        "MLDSA65PrivateKey",
+        "MLDSA87PrivateKey",
+    ],
+) -> Optional[Callable]:
+    if (
+        conditionals.crypto_ec is None
+        or conditionals.crypto_hashes is None
+        or conditionals.crypto_rsa is None
+        or conditionals.crypto_mldsa is None
+    ):
+        raise ValueError("this should only be called with conditionals in place")
+    if isinstance(pkey, conditionals.crypto_ec.EllipticCurvePrivateKey):
+        if pkey.key_size == 256:
+            return conditionals.crypto_hashes.SHA256
+        elif pkey.key_size == 384:
+            return conditionals.crypto_hashes.SHA384
+        elif pkey.key_size == 521:
+            return conditionals.crypto_hashes.SHA512
+        else:
+            raise ValueError(f"unsupported key_size: `{pkey.key_size}`")
+    elif isinstance(
+        pkey,
+        (
+            conditionals.crypto_mldsa.MLDSA44PrivateKey,
+            conditionals.crypto_mldsa.MLDSA65PrivateKey,
+            conditionals.crypto_mldsa.MLDSA87PrivateKey,
+        ),
+    ):
+        return None
+    elif isinstance(pkey, conditionals.crypto_rsa.RSAPrivateKey):
+        return conditionals.crypto_hashes.SHA256
+    raise ValueError("Unsupoprted pkey type: %s" % type(pkey))
+
+
+def key_metrics_to_hash_arg(
+    key_type: str,
+    key_variant: int,
+) -> str:
+    hash_arg: str
+    if key_type == "RSA":
+        hash_arg = "-sha256"
+    elif key_type == "EC":
+        if key_variant == 256:
+            hash_arg = "-sha256"
+        elif key_variant == 384:
+            hash_arg = "-sha384"
+        elif key_variant == 521:
+            hash_arg = "-sha512"
+        else:
+            raise ValueError(f"unsupported EC key_variant: `{key_variant}`")
+    elif key_type == "ML-DSA":
+        if key_variant == 44:
+            hash_arg = "-sha256"
+        elif key_variant == 65:
+            hash_arg = "-sha256"
+        elif key_variant == 87:
+            hash_arg = "-sha256"
+        else:
+            raise ValueError(f"unsupported ML-DSA key_variant: `{key_variant}`")
+    else:
+        raise ValueError(f"unsupported key_type: `{key_type}`")
+    return hash_arg

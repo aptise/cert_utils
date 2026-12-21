@@ -72,6 +72,7 @@ def _cryptography__public_key_technology(
     elif isinstance(publickey, conditionals.crypto_ec.EllipticCurvePublicKey):
         curve_name = curve_to_nist(publickey.curve.name)
         return ("EC", (curve_name,))
+    # TODO: ML-DSA
     return None
 
 

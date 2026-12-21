@@ -28,7 +28,7 @@ show_missing = true
 # INI embedding supports the tox versions available on Python 3.7.
 legacy_tox_ini = """
 [tox]
-envlist = lint,mypy,py37,py38,py39,py310,py311,py312,py313,py314,py315
+envlist = lint,mypy,py39,py310,py311,py312,py313,py314,py315
 
 [testenv]
 commands =
@@ -36,7 +36,10 @@ commands =
     pytest {posargs:}
 extras = testing
 setenv = CERT_UTILS_EXTENDED_TESTS = 1
-passenv = CERT_UTILS_FORCE_JOSEPY
+passenv =
+    CERT_UTILS_FORCE_JOSEPY
+    SSL_BIN_OPENSSL
+    SSL_CONF_OPENSSL
 
 [testenv:lint]
 deps =

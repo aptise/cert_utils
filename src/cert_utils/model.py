@@ -74,7 +74,10 @@ class _mixin_mapping(object):
 # see https://community.letsencrypt.org/t/issuing-for-common-rsa-key-sizes-only/133839
 # see https://letsencrypt.org/docs/integration-guide/
 ALLOWED_BITS_RSA = [2048, 3072, 4096]
-ALLOWED_CURVES_ECDSA = ["P-256", "P-384"]
+ALLOWED_CURVES_ECDSA = ["P-256", "P-384", "P-521"]
+ALLOWED_VARIANTS_MLDSA = [
+    44,
+]  # TODO: support 65/87 once upstream support
 
 
 class KeyTechnology(_mixin_mapping):
@@ -85,6 +88,7 @@ class KeyTechnology(_mixin_mapping):
     # General Types
     RSA = 1
     EC = 2
+    ML_DSA = 3
 
     # Specifics
     RSA_2048 = 11
@@ -92,15 +96,24 @@ class KeyTechnology(_mixin_mapping):
     RSA_4096 = 13
     EC_P256 = 24
     EC_P384 = 25
+    EC_P521 = 26
+    ML_DSA_44 = 31
+    ML_DSA_65 = 65
+    ML_DSA_87 = 87
 
     _mapping = {
         1: "RSA",
         2: "EC",
+        3: "ML_DSA",
         11: "RSA_2048",
         12: "RSA_3072",
         13: "RSA_4096",
         24: "EC_P256",
         25: "EC_P384",
+        26: "EC_P521",
+        31: "ML_DSA_44",
+        32: "ML_DSA_65",
+        33: "ML_DSA_87",
     }
 
     @classmethod
@@ -114,12 +127,22 @@ class KeyTechnology(_mixin_mapping):
                 kwargs["rsa_bits"] = 3072
             elif id_ == cls.RSA_4096:
                 kwargs["rsa_bits"] = 4096
-        elif id_ in (cls.EC, cls.EC_P256, cls.EC_P384):
+        elif id_ in (cls.EC, cls.EC_P256, cls.EC_P384, cls.EC_P521):
             kwargs["key_technology_id"] = KeyTechnologyEnum.EC
             if id_ == cls.EC_P256:
                 kwargs["ec_curve"] = "P-256"
             elif id_ == cls.EC_P384:
                 kwargs["ec_curve"] = "P-384"
+            elif id_ == cls.EC_P521:
+                kwargs["ec_curve"] = "P-521"
+        elif id_ in (cls.ML_DSA_44, cls.ML_DSA_65, cls.ML_DSA_87):
+            kwargs["key_technology_id"] = KeyTechnologyEnum.ML_DSA
+            if id_ == cls.ML_DSA_44:
+                kwargs["ml_dsa_variant"] = 44
+            elif id_ == cls.ML_DSA_65:
+                kwargs["ml_dsa_variant"] = 65
+            elif id_ == cls.ML_DSA_87:
+                kwargs["ml_dsa_variant"] = 87
         else:
             raise ValueError("unknown id: %s" % id_)
         return kwargs
@@ -129,20 +152,27 @@ class KeyTechnologyEnum(Enum):
     # this is used for typing
     RSA = KeyTechnology.RSA
     EC = KeyTechnology.EC
+    ML_DSA = KeyTechnology.ML_DSA
 
     RSA_2048 = KeyTechnology.RSA_2048
     RSA_3072 = KeyTechnology.RSA_3072
     RSA_4096 = KeyTechnology.RSA_4096
     EC_P256 = KeyTechnology.EC_P256
     EC_P384 = KeyTechnology.EC_P384
+    EC_P521 = KeyTechnology.EC_P521
+    ML_DSA_44 = KeyTechnology.ML_DSA_44
+    ML_DSA_65 = KeyTechnology.ML_DSA_65
+    ML_DSA_87 = KeyTechnology.ML_DSA_87
 
 
 class NewKeyArgs(TypedDict, total=False):
     key_technology_id: Union[
-        Literal[KeyTechnologyEnum.RSA, KeyTechnologyEnum.EC], Literal[1, 2]
+        Literal[KeyTechnologyEnum.RSA, KeyTechnologyEnum.EC, KeyTechnologyEnum.ML_DSA],
+        Literal[1, 2, 3],
     ]
     rsa_bits: Optional[Literal[2048, 3072, 4096]]
-    ec_curve: Optional[Literal["P-256", "P-384"]]
+    ec_curve: Optional[Literal["P-256", "P-384", "P-521"]]
+    ml_dsa_variant: Optional[Literal[44, 65, 87]]
 
 
 class CertificateData(TypedDict):

@@ -8,6 +8,7 @@ from unittest.mock import patch
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import mldsa
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric import utils
 import pytest
@@ -17,15 +18,17 @@ from cert_utils.compat.signatures import der_to_raw
 from cert_utils.compat.signatures import raw_to_der
 from cert_utils.errors import OpenSslError_InvalidKey
 from cert_utils.errors import OpenSslError_InvalidSignature
+from ._utils import PARAMS_ALG_ALL
 
 
-@pytest.fixture(scope="module", params=["rsa", "p256", "p384", "p521"])
+@pytest.fixture(scope="module", params=PARAMS_ALG_ALL)
 def account_key(request):
-    key: Union[rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey]
-    if request.param == "rsa":
-        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    key: Union[rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey, mldsa.MLDSA44PrivateKey]
+    if request.param.startswith("rsa"):
+        key_size = int(request.param[-4:])
+        key = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
         width = None
-    else:
+    elif request.param.startswith("p"):
         curves = {
             "p256": ec.SECP256R1(),
             "p384": ec.SECP384R1(),
@@ -33,12 +36,21 @@ def account_key(request):
         }
         key = ec.generate_private_key(curves[request.param])
         width = (key.key_size + 7) // 8
+    elif request.param.startswith("ml-dsa"):
+        keyclasses = {
+            "ml-dsa-44": mldsa.MLDSA44PrivateKey,
+            # "ml-dsa-65": mldsa.MLDSA65PrivateKey,
+            # "ml-dsa-87": mldsa.MLDSA87PrivateKey,
+        }
+        _keyclass = keyclasses[request.param]
+        key = _keyclass.generate()
+        width = None
     pem = key.private_bytes(
         serialization.Encoding.PEM,
         serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),
     ).decode()
-    return pem, width
+    return pem, width, request.param
 
 
 @contextmanager
@@ -57,7 +69,7 @@ def backend(name):
 @pytest.mark.parametrize("standardized", [False, True])
 @pytest.mark.parametrize("signer", ["native", "openssl", "no_josepy"])
 def test_cross_backend_signatures(account_key, standardized, signer, tmp_path):
-    pem, width = account_key
+    pem, width, _param = account_key
     keyfile = tmp_path / "key with spaces.pem"
     keyfile.write_text(pem)
     with backend(signer):
@@ -121,7 +133,7 @@ def test_malformed_der_rejected(malformed):
 
 
 def test_verification_tempfiles_cleanup(account_key):
-    pem, _ = account_key
+    pem, _width, _param = account_key
     with backend("openssl"):
         signature = core.account_key__sign(b"message", pem)
         real_popen = core.psutil.Popen
@@ -144,13 +156,17 @@ def test_verification_tempfiles_cleanup(account_key):
 
 
 def test_wrong_key_is_rejected(account_key):
-    pem, width = account_key
+    pem, width, _param = account_key
     if width is None:
         wrong_pem = (
             Path(__file__).parent / "test_data/unit_tests/cert_001/privkey.pem"
         ).read_text()
     else:
-        curve = {32: ec.SECP256R1(), 48: ec.SECP384R1(), 66: ec.SECP521R1()}[width]
+        curve = {
+            32: ec.SECP256R1(),
+            48: ec.SECP384R1(),
+            66: ec.SECP521R1(),
+        }[width]
         wrong = ec.generate_private_key(curve)
         wrong_pem = wrong.private_bytes(
             serialization.Encoding.PEM,
