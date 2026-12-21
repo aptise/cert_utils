@@ -3,6 +3,7 @@ bridge until josepy supports these
 """
 
 from typing import Optional
+from typing import Union
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import mldsa
@@ -22,7 +23,7 @@ class _JWAMLDSA44(jwa.JWASignature):
 
     def verify(
         self,
-        key: mldsa.MLDSA44PublicKey | mldsa.MLDSA44PrivateKey,
+        key: Union[mldsa.MLDSA44PublicKey, mldsa.MLDSA44PrivateKey],
         msg: bytes,
         sig: bytes,
     ) -> bool:
@@ -73,7 +74,7 @@ class JWKMLDSA44(jwk.JWK):
             raise errors.DeserializationError(f"Unsupported AKP alg: {self.alg}")
 
     @property
-    def key(self) -> mldsa.MLDSA44PrivateKey | mldsa.MLDSA44PublicKey:
+    def key(self) -> Union[mldsa.MLDSA44PrivateKey, mldsa.MLDSA44PublicKey]:
         if self.priv is not None:
             return mldsa.MLDSA44PrivateKey.from_seed_bytes(self.priv)
         return mldsa.MLDSA44PublicKey.from_public_bytes(self.pub)
