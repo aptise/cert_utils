@@ -1,7 +1,3 @@
-TODO:
-    validate_key - needs coverage
-    account_key_sign/verify - use tempfiles for mldsa
-
 1.5.0
     - Py3.15 added to test matrix
     - Fixed a bug where the JWK algorithm for EC curves incorrectly defaulted to `ES256`

@@ -843,7 +843,7 @@ def _x509_pubkey_technology__text(cert_text: str) -> Optional[TECHNOLOGY_RETURN_
             # TODO? better parsing
             return None
         return ("EC", (c,))
-    # TODO: MLDSA
+    # TODO: ML-DSA [not yet in cert/csr]
     return None
 
 

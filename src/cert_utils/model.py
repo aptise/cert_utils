@@ -77,7 +77,7 @@ ALLOWED_BITS_RSA = [2048, 3072, 4096]
 ALLOWED_CURVES_ECDSA = ["P-256", "P-384", "P-521"]
 ALLOWED_VARIANTS_MLDSA = [
     44,
-]  # TODO: support 65/87 once upstream support
+]  # TODO: ML-DSA [support 65/87 once upstream support happens]
 
 
 class KeyTechnology(_mixin_mapping):

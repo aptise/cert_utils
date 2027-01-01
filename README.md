@@ -27,6 +27,17 @@ from Certificates.  It was designed for developers and system administrators to
 more easily use the various libraries to accomplish specific tasks on the
 commandline or as part of other projects.
 
+!!!IMPORTANT!!!
+
+OpenSSL Fallback and Python 3.9 are deprecated and will be removed in the 2.0
+release.  When this project was started, it solved the issue of "Cryptography is not
+available" on all machines - but OpenSSL was available. Today, Cryptography is
+readily available via Wheels - and the TLS ecosystem is moving towards requiring
+features in OpenSSL 3.5.  This means the fallback is no longer necessary, and the
+fallback could result in an OpenSSL 1.x series install.
+
+
+
 ## Certificate inspection with `cert_info`
 
 Run `cert_info --version` to print the library version, Python version, and

@@ -1,3 +1,8 @@
+TODO:
+    validate_key - needs coverage
+    account_key_sign/verify - use tempfiles for mldsa
+
+
 ==========================================================================================
 
 Idea:
@@ -11,6 +16,8 @@ Idea:
 
 
 Deferred / Outdated:
+
+------------------------------------------------------------------------------------------
 
 Typing
     parse_cert should use a unified type for the rval and return
