@@ -79,7 +79,7 @@ class JWKMLDSA44(jwk.JWK):
     def key(self) -> Union[mldsa.MLDSA44PrivateKey, mldsa.MLDSA44PublicKey]:
         if self.priv is not None:
             return mldsa.MLDSA44PrivateKey.from_seed_bytes(self.priv)
-        return mldsa.MLDSA44PublicKey.from_public_bytes(self.pub)
+        return mldsa.MLDSA44PublicKey.from_public_bytes(self.pub.encode())
 
     def public_key(self) -> "JWKMLDSA44":
         return type(self)(alg=self.alg, pub=self.pub)

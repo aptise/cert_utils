@@ -29,9 +29,10 @@ def test_https_discovery(tmp_path: Path, capsys: Any, mode: str) -> None:
     )
     session = Mock()
     session.get.return_value._sock_data = {"cert_pem": pem, "cert_dict": {}}
-    with patch.object(cert_info, "new_session", return_value=session), patch.object(
-        cert_info, "ari_query"
-    ) as ari:
+    with (
+        patch.object(cert_info, "new_session", return_value=session),
+        patch.object(cert_info, "ari_query") as ari,
+    ):
         cert_info.main(
             [
                 "cert_info",
@@ -64,9 +65,10 @@ def test_missing_peer_fails_discovery() -> None:
     """Unavailable peer data cannot silently produce an empty discovery result."""
     session = Mock()
     session.get.return_value._sock_data = None
-    with patch.object(cert_info, "new_session", return_value=session), patch.object(
-        utils_discovery, "discover"
-    ) as discover:
+    with (
+        patch.object(cert_info, "new_session", return_value=session),
+        patch.object(utils_discovery, "discover") as discover,
+    ):
         with pytest.raises(ValueError, match="peer certificate unavailable"):
             cert_info.main(
                 [

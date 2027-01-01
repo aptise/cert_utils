@@ -136,9 +136,10 @@ def test_cli_cache_precedence(monkeypatch: Any) -> None:
     monkeypatch.setenv("CERT_INFO_CACHE_TTL", "invalid")
     monkeypatch.setenv("CERT_INFO_REFRESH_CACHE", "invalid")
     monkeypatch.setenv("CERT_INFO_NO_CACHE", "invalid")
-    with patch.object(cert_info, "process_filepath"), patch.object(
-        utils_discovery, "discover", return_value=[]
-    ) as discover:
+    with (
+        patch.object(cert_info, "process_filepath"),
+        patch.object(utils_discovery, "discover", return_value=[]) as discover,
+    ):
         cert_info.main(
             [
                 "cert_info",

@@ -389,9 +389,10 @@ def test_version_reports_to_stderr_without_target(
     """Version diagnostics exit successfully without inspecting a certificate."""
     binary = tmp_path / "cert_info"
     monkeypatch.setenv("CERT_INFO_CACHE_TTL", "invalid")
-    with patch.object(cert_info, "process_filepath") as local, patch.object(
-        cert_info, "process_url"
-    ) as remote:
+    with (
+        patch.object(cert_info, "process_filepath") as local,
+        patch.object(cert_info, "process_url") as remote,
+    ):
         with pytest.raises(SystemExit) as error:
             cert_info.main([str(binary), "--version"])
     assert error.value.code == 0
