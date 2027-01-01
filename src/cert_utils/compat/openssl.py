@@ -736,6 +736,7 @@ def key_single_op__pem_filepath(
 
     keytype_arg = keytype.lower()
     if keytype_arg == "ml-dsa":
+        # openssl's internal systems use the EC for ML-DSA in this context
         keytype_arg = "ec"
 
     with psutil.Popen(

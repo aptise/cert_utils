@@ -50,13 +50,15 @@ class JWKMLDSA44(jwk.JWK):
     _required_members = required = ("alg", "kty", "pub")
 
     alg: str = json_util.field("alg", default="ML-DSA-44")
-    pub: bytes = json_util.field("pub", encoder=jose.b64encode, decoder=jose.b64decode)
+    pub: str = json_util.field(
+        "pub", encoder=jose.encode_b64jose, decoder=jose.decode_b64jose
+    )
     priv: Optional[bytes] = json_util.field(
         "priv",
         omitempty=True,
         default=None,
-        encoder=jose.b64encode,
-        decoder=jose.b64decode,
+        encoder=jose.encode_b64jose,
+        decoder=jose.decode_b64jose,
     )
 
     def __init__(self, **kwargs):

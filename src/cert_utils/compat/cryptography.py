@@ -63,6 +63,12 @@ def _cryptography__public_key_technology(
         - The second element is a Tuple with the key's type.
             (RSA, (bits, ))
             (EC, (curve_name, ))
+
+    This does not yet support ML-DSA and might never - it is only called through
+        parse_cert
+        parse_csr
+
+    Neither of these support ML-DSA yet
     """
     if TYPE_CHECKING:
         assert conditionals.crypto_rsa is not None
@@ -72,7 +78,8 @@ def _cryptography__public_key_technology(
     elif isinstance(publickey, conditionals.crypto_ec.EllipticCurvePublicKey):
         curve_name = curve_to_nist(publickey.curve.name)
         return ("EC", (curve_name,))
-    # TODO: ML-DSA
+    else:
+        raise ValueError("TODO ML-DSA")
     return None
 
 

@@ -1145,6 +1145,8 @@ def modulus_md5_csr(
             data_str = "{:X}".format(modn)
         elif _keytype_basic == "EC":
             return None
+        elif _keytype_basic == "ML-DSA":
+            return None
         else:
             return None
     else:
@@ -1216,6 +1218,7 @@ def modulus_md5_cert(
             modn = _pubkey.public_numbers().n  # type: ignore[union-attr]
             data_str = "{:X}".format(modn)
         else:
+            # EC/ML-DSA
             return None
     else:
         log.debug(".modulus_md5_cert > openssl fallback")
@@ -2147,6 +2150,7 @@ def parse_key(
             _modulus = _cleanup_openssl_modulus(_modulus)
             _modulus_bytes = _modulus.encode()
             rval["modulus_md5"] = hashlib.md5(_modulus_bytes).hexdigest()
+        # EC/ML-DSA - don't have that
         return rval
     except Exception as exc:  # noqa: F841
         raise
