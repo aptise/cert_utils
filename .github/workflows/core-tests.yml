@@ -24,8 +24,6 @@ jobs:
         os:
           - "ubuntu-22.04"
         python-version: 
-          - "3.7"
-          - "3.8"
           - "3.9"
           - "3.10"
           - "3.11"
@@ -36,6 +34,42 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
+
+
+    #
+    #   OpenSSL-3.5x | START
+    #
+
+    - name: Cache OpenSSL 3.5.10
+      id: cache-openssl
+      uses: actions/cache@v4
+      with:
+        path: /usr/local/ssl
+        key: openssl-3.5.10-${{ runner.os }}-${{ runner.arch }}
+  
+    - name: Build and install OpenSSL 3.5.10
+      if: steps.cache-openssl.outputs.cache-hit != 'true'
+      run: |
+        curl -fsSL https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz -o openssl.tar.gz
+        tar -xzf openssl.tar.gz
+        cd openssl-3.5.10
+        ./config --prefix=/usr/local/ssl --openssldir=/usr/local/ssl shared zlib
+        make -j$(nproc)
+        sudo make install
+  
+    - name: Configure OpenSSL environment
+      run: |
+        echo "/usr/local/ssl/bin" >> $GITHUB_PATH
+        echo "/usr/local/ssl/lib64" | sudo tee /etc/ld.so.conf.d/openssl-3.5.conf
+        sudo ldconfig
+        echo "OPENSSL_ROOT_DIR=/usr/local/ssl" >> $GITHUB_ENV
+        echo "PKG_CONFIG_PATH=/usr/local/ssl/lib64/pkgconfig" >> $GITHUB_ENV
+
+    #
+    #   END | OpenSSL-3.5x
+    #
+
+      
     - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@v7
       with:
@@ -50,7 +84,10 @@ jobs:
     - name: Test with tox/pytest
       # Python 3.9 uses tox 4.30.3, whose discovery mistakes setup.cfg for tox config.
       # Remove -c pyproject.toml when Python 3.9 support is dropped.
+      # export our openssl3.5 config
       run: |
+        export SSL_BIN_OPENSSL=/usr/local/ssl/bin/openssl
+        export SSL_CONF_OPENSSL=/usr/local/ssl/openssl.cnf
         tox -c pyproject.toml -e py -- ${{ matrix.pytest-args }}
 
     - name: Upload coverage reports

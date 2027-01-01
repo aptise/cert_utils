@@ -1,7 +1,8 @@
 # stdlib
+import importlib
+import importlib.metadata
 import logging
 import os
-import sys
 from types import ModuleType
 from typing import Any
 from typing import Callable
@@ -46,6 +47,7 @@ crypto_dsa: Optional[ModuleType]
 crypto_ec: Optional[ModuleType]
 crypto_ed25519: Optional[ModuleType]
 crypto_ed448: Optional[ModuleType]
+crypto_mldsa: Optional[ModuleType]
 crypto_rsa: Optional[ModuleType]
 crypto_utils: Optional[ModuleType]
 EllipticCurvePublicKey: Optional[Any]
@@ -64,6 +66,7 @@ try:
     from cryptography.hazmat.primitives.asymmetric import ec as crypto_ec
     from cryptography.hazmat.primitives.asymmetric import ed25519 as crypto_ed25519
     from cryptography.hazmat.primitives.asymmetric import ed448 as crypto_ed448
+    from cryptography.hazmat.primitives.asymmetric import mldsa as crypto_mldsa
     from cryptography.hazmat.primitives.asymmetric import rsa as crypto_rsa
     from cryptography.hazmat.primitives.asymmetric import utils as crypto_utils
     from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
@@ -79,6 +82,7 @@ except ImportError:
     crypto_ec = None
     crypto_ed25519 = None
     crypto_ed448 = None
+    crypto_mldsa = None
     crypto_rsa = None
     crypto_utils = None
     EllipticCurvePublicKey = None
@@ -88,18 +92,7 @@ except ImportError:
 
 def is_josepy_compatible() -> bool:
     # this code works with josepy 1 & 2
-    f_version: Callable
-    if sys.version_info < (3, 8):
-        # catch 3.7 and below
-        import importlib_metadata
-
-        f_version = importlib_metadata.version
-    else:
-        import importlib
-        import importlib.metadata
-
-        f_version = importlib.metadata.version
-
+    f_version: Callable = importlib.metadata.version
     _v = f_version("josepy")
     if int(_v.split(".")[0]) not in (1, 2):
         _force = bool(int(os.environ.get("CERT_UTILS_FORCE_JOSEPY", "0")))
