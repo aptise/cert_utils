@@ -1,3 +1,10 @@
+2.0.0
+    - Require cryptography>=48.0.0 and josepy<3 at runtime. Remove the
+      command-line OpenSSL backend, psutil, and OpenSSL executable settings.
+    - Remove PEM filepath arguments from certificate, CSR, and key helpers,
+      including AccountKeyData. Pass PEM content directly.
+    - `OpenSslError_*` are now `CertUtilsError_*`.
+
 1.5.0
     - Py3.15 added to test matrix
     - Fixed a bug where the JWK algorithm for EC curves incorrectly defaulted to `ES256`

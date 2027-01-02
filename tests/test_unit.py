@@ -11,15 +11,13 @@ from typing import TYPE_CHECKING
 import unittest
 
 # pypi
-import cryptography
-import josepy
 from typing_extensions import Literal
 
 # local
 import cert_utils
 from cert_utils import model
 from cert_utils import utils
-from cert_utils.errors import OpenSslError
+from cert_utils.errors import CertUtilsError
 from ._utils import _Mixin_filedata
 from ._utils import CERT_CA_SETS
 from ._utils import CSR_SETS
@@ -63,69 +61,10 @@ KEY_TESTING_COMBINATIONS__all: TYPE_KEY_TESTING_COMBINATIONS = (
 # these mixins are used to simulate behavior as if we are missing libraries
 
 
-class _Mixin_fallback_possible(object):
-    _fallback = False
-    _fallback_global = False
-    _fallback_cryptography = False
-    _fallback_josepy = False
-
-
-class _MixinNoCrypto_Global(_Mixin_fallback_possible):
-    _fallback = True
-    _fallback_global = True
-    _fallback_cryptography = True
-    _fallback_josepy = True
-
-    def setUp(self):
-        # print("_MixinNoCrypto_Global.setUp")
-        # global cert_utils
-        cert_utils.conditionals.cryptography = None
-        cert_utils.conditionals.josepy = None
-
-    def tearDown(self):
-        # print("_MixinNoCrypto_Global.tearDown")
-        # global cert_utils
-        cert_utils.conditionals.cryptography = cryptography
-        cert_utils.conditionals.josepy = josepy
-
-
-class _Mixin_Missing_cryptography(_Mixin_fallback_possible):
-    _fallback = True
-    _fallback_cryptography = True
-
-    def setUp(self):
-        # global cert_utils
-        cert_utils.conditionals.cryptography = None
-
-    def tearDown(self):
-        # global cert_utils
-        cert_utils.conditionals.cryptography = cryptography
-
-
-class _Mixin_Missing_josepy(_Mixin_fallback_possible):
-    _fallback = True
-    _fallback_josepy = True
-
-    def setUp(self):
-        # global cert_utils
-        cert_utils.conditionals.josepy = None
-
-    def tearDown(self):
-        # global cert_utils
-        cert_utils.conditionals.josepy = josepy
-
-
 # ------------------------------------------------------------------------------
 
 
-class UnitTest_VersionCompat(unittest.TestCase):
-    """python -m unittest tests.test_unit.UnitTest_VersionCompat"""
-
-    def test__josepy(self):
-        self.assertTrue(cert_utils.conditionals.is_josepy_compatible())
-
-
-class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_filedata):
+class UnitTest_CertUtils(unittest.TestCase, _Mixin_filedata):
     """python -m unittest tests.test_unit.UnitTest_CertUtils"""
 
     # !!!: _account_sets
@@ -412,25 +351,11 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             if not self._cert_sets[cert_set]["cert"]:
                 continue
             cert_filename = "unit_tests/cert_%s/cert.pem" % cert_set
-            cert_pem_filepath = self._filepath_testfile(cert_filename)
             cert_pem = self._filedata_testfile(cert_filename)
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                cert_domains = cert_utils.parse_cert__domains(
-                    cert_pem=cert_pem, cert_pem_filepath=cert_pem_filepath
-                )
-                self.assertEqual(
-                    cert_domains, self._cert_sets[cert_set]["cert.domains.all"]
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.parse_cert__domains > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.parse_cert__domains > openssl fallback",
-                        logged.output,
-                    )
+            cert_domains = cert_utils.parse_cert__domains(cert_pem=cert_pem)
+            self.assertEqual(
+                cert_domains, self._cert_sets[cert_set]["cert.domains.all"]
+            )
 
     def test__fingerprint_cert(self):
         """
@@ -441,45 +366,28 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             if not self._cert_sets[cert_set]["cert"]:
                 continue
             cert_filename = "unit_tests/cert_%s/cert.pem" % cert_set
-            cert_pem_filepath = self._filepath_testfile(cert_filename)
             cert_pem = self._filedata_testfile(cert_filename)
 
             # defaults to sha1
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                _fingerprint = cert_utils.fingerprint_cert(
-                    cert_pem=cert_pem, cert_pem_filepath=cert_pem_filepath
-                )
-                self.assertEqual(
-                    _fingerprint, self._cert_sets[cert_set]["cert.fingerprints"]["sha1"]
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.fingerprint_cert > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.fingerprint_cert > openssl fallback",
-                        logged.output,
-                    )
+            _fingerprint = cert_utils.fingerprint_cert(cert_pem=cert_pem)
+            self.assertEqual(
+                _fingerprint, self._cert_sets[cert_set]["cert.fingerprints"]["sha1"]
+            )
 
             # test the supported
             for _alg in ("sha1", "sha256", "md5"):
                 _fingerprint = cert_utils.fingerprint_cert(
                     cert_pem=cert_pem,
-                    cert_pem_filepath=cert_pem_filepath,
                     algorithm=_alg,
                 )
                 self.assertEqual(
                     _fingerprint, self._cert_sets[cert_set]["cert.fingerprints"][_alg]
                 )
-                # no need to test the fallback behavior again
 
             # test unsupported
             with self.assertRaises(ValueError) as cm:
                 _fingerprint = cert_utils.fingerprint_cert(
                     cert_pem=cert_pem,
-                    cert_pem_filepath=cert_pem_filepath,
                     algorithm="fake",
                 )
             self.assertTrue(
@@ -493,27 +401,12 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
 
         for cert_set in sorted(self._cert_sets.keys()):
             csr_filename = "unit_tests/cert_%s/csr.pem" % cert_set
-            csr_pem_filepath = self._filepath_testfile(csr_filename)
             csr_pem = self._filedata_testfile(csr_filename)
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                csr_domains = cert_utils.parse_csr_domains(
-                    csr_pem=csr_pem,
-                    csr_pem_filepath=csr_pem_filepath,
-                    submitted_domain_names=self._cert_sets[cert_set]["csr.domains.all"],
-                )
-                self.assertEqual(
-                    csr_domains, self._cert_sets[cert_set]["csr.domains.all"]
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.parse_csr_domains > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.parse_csr_domains > openssl fallback",
-                        logged.output,
-                    )
+            csr_domains = cert_utils.parse_csr_domains(
+                csr_pem=csr_pem,
+                submitted_domain_names=self._cert_sets[cert_set]["csr.domains.all"],
+            )
+            self.assertEqual(csr_domains, self._cert_sets[cert_set]["csr.domains.all"])
 
     def test__validate_csr(self):
         """
@@ -521,22 +414,8 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
         """
         for cert_set in sorted(self._cert_sets.keys()):
             csr_filename = "unit_tests/cert_%s/csr.pem" % cert_set
-            csr_pem_filepath = self._filepath_testfile(csr_filename)
             csr_pem = self._filedata_testfile(csr_filename)
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                cert_utils.validate_csr(
-                    csr_pem=csr_pem, csr_pem_filepath=csr_pem_filepath
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.validate_csr > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.validate_csr > openssl fallback",
-                        logged.output,
-                    )
+            cert_utils.validate_csr(csr_pem=csr_pem)
 
     def test__validate_key(self):
         """
@@ -545,43 +424,13 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
 
         for cert_set in sorted(self._cert_sets.keys()):
             key_filename = "unit_tests/cert_%s/privkey.pem" % cert_set
-            key_pem_filepath = self._filepath_testfile(key_filename)
             key_pem = self._filedata_testfile(key_filename)
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                key_technology = cert_utils.validate_key(
-                    key_pem=key_pem, key_pem_filepath=key_pem_filepath
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.validate_key > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.validate_key > openssl fallback",
-                        logged.output,
-                    )
+            key_technology = cert_utils.validate_key(key_pem=key_pem)
 
         for key_filename in sorted(KEY_SETS.keys()):
-            key_pem_filepath = self._filepath_testfile(key_filename)
             key_pem = self._filedata_testfile(key_filename)
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                key_technology = cert_utils.validate_key(
-                    key_pem=key_pem, key_pem_filepath=key_pem_filepath
-                )
-                self.assertEqual(
-                    key_technology, KEY_SETS[key_filename]["key_technology"]
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.validate_key > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.validate_key > openssl fallback",
-                        logged.output,
-                    )
+            key_technology = cert_utils.validate_key(key_pem=key_pem)
+            self.assertEqual(key_technology, KEY_SETS[key_filename]["key_technology"])
 
     def test__validate_cert(self):
         """
@@ -592,22 +441,8 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             if not self._cert_sets[cert_set]["cert"]:
                 continue
             cert_filename = "unit_tests/cert_%s/cert.pem" % cert_set
-            cert_pem_filepath = self._filepath_testfile(cert_filename)
             cert_pem = self._filedata_testfile(cert_filename)
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                cert_utils.validate_cert(
-                    cert_pem=cert_pem, cert_pem_filepath=cert_pem_filepath
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.validate_cert > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.validate_cert > openssl fallback",
-                        logged.output,
-                    )
+            cert_utils.validate_cert(cert_pem=cert_pem)
 
     def test__make_csr(self):
         """
@@ -616,24 +451,11 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
 
         for cert_set in sorted(self._cert_sets.keys()):
             key_filename = "unit_tests/cert_%s/privkey.pem" % cert_set
-            key_pem_filepath = self._filepath_testfile(key_filename)
             key_pem = self._filedata_testfile(key_filename)
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                csr_pem = cert_utils.make_csr(
-                    domain_names=self._cert_sets[cert_set]["csr.domains.all"],
-                    key_pem=key_pem,
-                    key_pem_filepath=key_pem_filepath,
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.make_csr > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.make_csr > openssl fallback",
-                        logged.output,
-                    )
+            csr_pem = cert_utils.make_csr(
+                domain_names=self._cert_sets[cert_set]["csr.domains.all"],
+                key_pem=key_pem,
+            )
 
     def test__modulus_md5_key(self):
         """
@@ -641,34 +463,16 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
         """
         for cert_set in sorted(self._cert_sets.keys()):
             key_filename = "unit_tests/cert_%s/privkey.pem" % cert_set
-            key_pem_filepath = self._filepath_testfile(key_filename)
             key_pem = self._filedata_testfile(key_filename)
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                modulus_md5 = cert_utils.modulus_md5_key(
-                    key_pem=key_pem, key_pem_filepath=key_pem_filepath
-                )
-                self.assertEqual(
-                    modulus_md5, self._cert_sets[cert_set]["pubkey_modulus_md5"]
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.modulus_md5_key > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.modulus_md5_key > openssl fallback",
-                        logged.output,
-                    )
+            modulus_md5 = cert_utils.modulus_md5_key(key_pem=key_pem)
+            self.assertEqual(
+                modulus_md5, self._cert_sets[cert_set]["pubkey_modulus_md5"]
+            )
 
         for key_filename in sorted(KEY_SETS.keys()):
-            key_pem_filepath = self._filepath_testfile(key_filename)
             key_pem = self._filedata_testfile(key_filename)
-            modulus_md5 = cert_utils.modulus_md5_key(
-                key_pem=key_pem, key_pem_filepath=key_pem_filepath
-            )
+            modulus_md5 = cert_utils.modulus_md5_key(key_pem=key_pem)
             self.assertEqual(modulus_md5, KEY_SETS[key_filename]["modulus_md5"])
-            # no need to test for fallback behavior again
 
     def test__modulus_md5_csr(self):
         """
@@ -676,39 +480,21 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
         """
         for cert_set in sorted(self._cert_sets.keys()):
             csr_filename = "unit_tests/cert_%s/csr.pem" % cert_set
-            csr_pem_filepath = self._filepath_testfile(csr_filename)
             csr_pem = self._filedata_testfile(csr_filename)
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                modulus_md5 = cert_utils.modulus_md5_csr(
-                    csr_pem=csr_pem, csr_pem_filepath=csr_pem_filepath
-                )
-                self.assertEqual(
-                    modulus_md5, self._cert_sets[cert_set]["pubkey_modulus_md5"]
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.modulus_md5_csr > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.modulus_md5_csr > openssl fallback",
-                        logged.output,
-                    )
+            modulus_md5 = cert_utils.modulus_md5_csr(csr_pem=csr_pem)
+            self.assertEqual(
+                modulus_md5, self._cert_sets[cert_set]["pubkey_modulus_md5"]
+            )
 
         # csr sets
         for csr_filename in sorted(CSR_SETS.keys()):
-            csr_pem_filepath = self._filepath_testfile(csr_filename)
             csr_pem = self._filedata_testfile(csr_filename)
-            modulus_md5 = cert_utils.modulus_md5_csr(
-                csr_pem=csr_pem, csr_pem_filepath=csr_pem_filepath
-            )
+            modulus_md5 = cert_utils.modulus_md5_csr(csr_pem=csr_pem)
             if modulus_md5 is None:
                 # TODO: Support EC Key Modulus Variant - https://github.com/aptise/cert_utils/issues/15
                 if csr_filename.startswith("key_technology-ec"):
                     continue
             self.assertEqual(modulus_md5, CSR_SETS[csr_filename]["modulus_md5"])
-            # no need to test for fallback behavior again
 
     def test__modulus_md5_cert(self):
         """
@@ -719,35 +505,17 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             if not self._cert_sets[cert_set]["cert"]:
                 continue
             cert_filename = "unit_tests/cert_%s/cert.pem" % cert_set
-            cert_pem_filepath = self._filepath_testfile(cert_filename)
             cert_pem = self._filedata_testfile(cert_filename)
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                modulus_md5 = cert_utils.modulus_md5_cert(
-                    cert_pem=cert_pem, cert_pem_filepath=cert_pem_filepath
-                )
-                self.assertEqual(
-                    modulus_md5, self._cert_sets[cert_set]["pubkey_modulus_md5"]
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.modulus_md5_cert > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.modulus_md5_cert > openssl fallback",
-                        logged.output,
-                    )
+            modulus_md5 = cert_utils.modulus_md5_cert(cert_pem=cert_pem)
+            self.assertEqual(
+                modulus_md5, self._cert_sets[cert_set]["pubkey_modulus_md5"]
+            )
 
         # ca certs
         for cert_filename in sorted(CERT_CA_SETS.keys()):
-            cert_pem_filepath = self._filepath_testfile(cert_filename)
             cert_pem = self._filedata_testfile(cert_filename)
-            modulus_md5 = cert_utils.modulus_md5_cert(
-                cert_pem=cert_pem, cert_pem_filepath=cert_pem_filepath
-            )
+            modulus_md5 = cert_utils.modulus_md5_cert(cert_pem=cert_pem)
             self.assertEqual(modulus_md5, CERT_CA_SETS[cert_filename]["modulus_md5"])
-            # no need to test for fallback behavior again
 
     def test__parse_cert__enddate(self):
         """
@@ -758,25 +526,11 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             if not self._cert_sets[cert_set]["cert"]:
                 continue
             cert_filename = "unit_tests/cert_%s/cert.pem" % cert_set
-            cert_pem_filepath = self._filepath_testfile(cert_filename)
             cert_pem = self._filedata_testfile(cert_filename)
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                cert_enddate = cert_utils.parse_cert__enddate(
-                    cert_pem=cert_pem, cert_pem_filepath=cert_pem_filepath
-                )
-                self.assertEqual(
-                    str(cert_enddate), self._cert_sets[cert_set]["cert.notAfter"]
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.parse_cert__enddate > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.parse_cert__enddate > openssl fallback",
-                        logged.output,
-                    )
+            cert_enddate = cert_utils.parse_cert__enddate(cert_pem=cert_pem)
+            self.assertEqual(
+                str(cert_enddate), self._cert_sets[cert_set]["cert.notAfter"]
+            )
 
     def test__parse_cert__startdate(self):
         """
@@ -787,30 +541,16 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             if not self._cert_sets[cert_set]["cert"]:
                 continue
             cert_filename = "unit_tests/cert_%s/cert.pem" % cert_set
-            cert_pem_filepath = self._filepath_testfile(cert_filename)
             cert_pem = self._filedata_testfile(cert_filename)
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                cert_startdate = cert_utils.parse_cert__startdate(
-                    cert_pem=cert_pem, cert_pem_filepath=cert_pem_filepath
-                )
-                self.assertEqual(
-                    str(cert_startdate), self._cert_sets[cert_set]["cert.notBefore"]
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.parse_cert__startdate > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.parse_cert__startdate > openssl fallback",
-                        logged.output,
-                    )
+            cert_startdate = cert_utils.parse_cert__startdate(cert_pem=cert_pem)
+            self.assertEqual(
+                str(cert_startdate), self._cert_sets[cert_set]["cert.notBefore"]
+            )
 
     def test__parse_cert(self):
         """
         python -m unittest tests.test_unit.UnitTest_CertUtils.test__parse_cert
-        python -m unittest tests.test_unit.UnitTest_CertUtils_fallback.test__parse_cert
+        python -m unittest tests.test_unit.UnitTest_CertUtils.test__parse_cert
 
         This UnitTest tests the following functions:
 
@@ -828,24 +568,10 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             if not self._cert_sets[cert_set]["cert"]:
                 continue
             cert_filename = "unit_tests/cert_%s/cert.pem" % cert_set
-            cert_pem_filepath = self._filepath_testfile(cert_filename)
             cert_pem = self._filedata_testfile(cert_filename)
 
             # `cert_utils.parse_cert`
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                rval = cert_utils.parse_cert(
-                    cert_pem=cert_pem, cert_pem_filepath=cert_pem_filepath
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.parse_cert > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.parse_cert > openssl fallback",
-                        logged.output,
-                    )
+            rval = cert_utils.parse_cert(cert_pem=cert_pem)
             issuer: str = rval["issuer"]
             subject: str = rval["subject"]
             startdate: datetime.datetime = rval["startdate"]
@@ -872,46 +598,28 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             )
 
             # `cert_utils.parse_cert__spki_sha256`
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                spki_sha256 = cert_utils.parse_cert__spki_sha256(
-                    cert_pem=cert_pem, cert_pem_filepath=cert_pem_filepath
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.parse_cert__spki_sha256 > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.parse_cert__spki_sha256 > openssl fallback",
-                        logged.output,
-                    )
+            spki_sha256 = cert_utils.parse_cert__spki_sha256(cert_pem=cert_pem)
 
             self.assertEqual(spki_sha256, self._cert_sets[cert_set]["spki_sha256"])
             spki_sha256_b64 = cert_utils.parse_cert__spki_sha256(
-                cert_pem=cert_pem, cert_pem_filepath=cert_pem_filepath, as_b64=True
+                cert_pem=cert_pem, as_b64=True
             )
             self.assertEqual(
                 spki_sha256_b64, self._cert_sets[cert_set]["spki_sha256.b64"]
             )
 
             # `cert_utils.parse_cert__key_technology`
-            key_technology = cert_utils.parse_cert__key_technology(
-                cert_pem=cert_pem, cert_pem_filepath=cert_pem_filepath
-            )
+            key_technology = cert_utils.parse_cert__key_technology(cert_pem=cert_pem)
             self.assertEqual(
                 key_technology, self._cert_sets[cert_set]["key_technology"]
             )
 
         # ca certs
         for cert_filename in sorted(CERT_CA_SETS.keys()):
-            cert_pem_filepath = self._filepath_testfile(cert_filename)
             cert_pem = self._filedata_testfile(cert_filename)
 
             # `cert_utils.parse_cert`
-            rval = cert_utils.parse_cert(
-                cert_pem=cert_pem, cert_pem_filepath=cert_pem_filepath
-            )
+            rval = cert_utils.parse_cert(cert_pem=cert_pem)
             for field in (
                 "issuer",
                 "subject",
@@ -926,21 +634,17 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             )
 
             # `cert_utils.parse_cert__spki_sha256`
-            spki_sha256 = cert_utils.parse_cert__spki_sha256(
-                cert_pem=cert_pem, cert_pem_filepath=cert_pem_filepath
-            )
+            spki_sha256 = cert_utils.parse_cert__spki_sha256(cert_pem=cert_pem)
             self.assertEqual(spki_sha256, CERT_CA_SETS[cert_filename]["spki_sha256"])
             spki_sha256_b64 = cert_utils.parse_cert__spki_sha256(
-                cert_pem=cert_pem, cert_pem_filepath=cert_pem_filepath, as_b64=True
+                cert_pem=cert_pem, as_b64=True
             )
             self.assertEqual(
                 spki_sha256_b64, CERT_CA_SETS[cert_filename]["spki_sha256.b64"]
             )
 
             # `cert_utils.parse_cert__key_technology`
-            key_technology = cert_utils.parse_cert__key_technology(
-                cert_pem=cert_pem, cert_pem_filepath=cert_pem_filepath
-            )
+            key_technology = cert_utils.parse_cert__key_technology(cert_pem=cert_pem)
             self.assertEqual(
                 key_technology, CERT_CA_SETS[cert_filename]["key_technology"]
             )
@@ -948,7 +652,7 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
     def test__parse_csr(self):
         """
         python -m unittest tests.test_unit.UnitTest_CertUtils.test__parse_csr
-        python -m unittest tests.test_unit.UnitTest_CertUtils_fallback.test__parse_csr
+        python -m unittest tests.test_unit.UnitTest_CertUtils.test__parse_csr
 
         This UnitTest tests the following functions:
 
@@ -966,81 +670,41 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             if not self._cert_sets[cert_set]["csr"]:
                 raise ValueError("missing csr!")
             csr_filename = "unit_tests/cert_%s/csr.pem" % cert_set
-            csr_pem_filepath = self._filepath_testfile(csr_filename)
             csr_pem = self._filedata_testfile(csr_filename)
 
             # `cert_utils.parse_csr`
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                rval = cert_utils.parse_csr(
-                    csr_pem=csr_pem, csr_pem_filepath=csr_pem_filepath
-                )
-                self.assertEqual(
-                    rval["key_technology"],
-                    self._cert_sets[cert_set]["key_technology"],
-                )
-                self.assertEqual(
-                    rval["spki_sha256"], self._cert_sets[cert_set]["spki_sha256"]
-                )
-                self.assertEqual(
-                    rval["subject"],
-                    self._cert_sets[cert_set]["csr.subject"],
-                )
-                self.assertEqual(
-                    rval["SubjectAlternativeName"],
-                    self._cert_sets[cert_set]["csr.domains.san"],
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.parse_csr > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.parse_csr > openssl fallback",
-                        logged.output,
-                    )
+            rval = cert_utils.parse_csr(csr_pem=csr_pem)
+            self.assertEqual(
+                rval["key_technology"],
+                self._cert_sets[cert_set]["key_technology"],
+            )
+            self.assertEqual(
+                rval["spki_sha256"], self._cert_sets[cert_set]["spki_sha256"]
+            )
+            self.assertEqual(
+                rval["subject"],
+                self._cert_sets[cert_set]["csr.subject"],
+            )
+            self.assertEqual(
+                rval["SubjectAlternativeName"],
+                self._cert_sets[cert_set]["csr.domains.san"],
+            )
 
             # `cert_utils.parse_csr__spki_sha256`
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                spki_sha256 = cert_utils.parse_csr__spki_sha256(
-                    csr_pem=csr_pem, csr_pem_filepath=csr_pem_filepath
-                )
-                self.assertEqual(spki_sha256, self._cert_sets[cert_set]["spki_sha256"])
-                spki_sha256_b64 = cert_utils.parse_csr__spki_sha256(
-                    csr_pem=csr_pem, csr_pem_filepath=csr_pem_filepath, as_b64=True
-                )
-                self.assertEqual(
-                    spki_sha256_b64, self._cert_sets[cert_set]["spki_sha256.b64"]
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.parse_csr__spki_sha256 > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.parse_csr__spki_sha256 > openssl fallback",
-                        logged.output,
-                    )
+            spki_sha256 = cert_utils.parse_csr__spki_sha256(csr_pem=csr_pem)
+            self.assertEqual(spki_sha256, self._cert_sets[cert_set]["spki_sha256"])
+            spki_sha256_b64 = cert_utils.parse_csr__spki_sha256(
+                csr_pem=csr_pem, as_b64=True
+            )
+            self.assertEqual(
+                spki_sha256_b64, self._cert_sets[cert_set]["spki_sha256.b64"]
+            )
 
             # `cert_utils.parse_csr__key_technology
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                key_technology = cert_utils.parse_csr__key_technology(
-                    csr_pem=csr_pem, csr_pem_filepath=csr_pem_filepath
-                )
-                self.assertEqual(
-                    key_technology, self._cert_sets[cert_set]["key_technology"]
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.parse_csr__key_technology > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.parse_csr__key_technology > openssl fallback",
-                        logged.output,
-                    )
+            key_technology = cert_utils.parse_csr__key_technology(csr_pem=csr_pem)
+            self.assertEqual(
+                key_technology, self._cert_sets[cert_set]["key_technology"]
+            )
 
         # extended csr
         for csr_set in sorted(self._csr_sets_alt.keys()):
@@ -1050,13 +714,10 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
                 self._csr_sets_alt[csr_set]["directory"],
                 self._csr_sets_alt[csr_set]["file.csr"],
             )
-            csr_pem_filepath = self._filepath_testfile(csr_filename)
             csr_pem = self._filedata_testfile(csr_filename)
 
             # `cert_utils.parse_csr`
-            rval = cert_utils.parse_csr(
-                csr_pem=csr_pem, csr_pem_filepath=csr_pem_filepath
-            )
+            rval = cert_utils.parse_csr(csr_pem=csr_pem)
             self.assertEqual(
                 rval["key_technology"],
                 self._csr_sets_alt[csr_set]["key_technology"],
@@ -1074,21 +735,17 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             )
 
             # `cert_utils.parse_csr__spki_sha256`
-            spki_sha256 = cert_utils.parse_csr__spki_sha256(
-                csr_pem=csr_pem, csr_pem_filepath=csr_pem_filepath
-            )
+            spki_sha256 = cert_utils.parse_csr__spki_sha256(csr_pem=csr_pem)
             self.assertEqual(spki_sha256, self._csr_sets_alt[csr_set]["spki_sha256"])
             spki_sha256_b64 = cert_utils.parse_csr__spki_sha256(
-                csr_pem=csr_pem, csr_pem_filepath=csr_pem_filepath, as_b64=True
+                csr_pem=csr_pem, as_b64=True
             )
             self.assertEqual(
                 spki_sha256_b64, self._csr_sets_alt[csr_set]["spki_sha256.b64"]
             )
 
             # `cert_utils.parse_csr__key_technology`
-            key_technology = cert_utils.parse_csr__key_technology(
-                csr_pem=csr_pem, csr_pem_filepath=csr_pem_filepath
-            )
+            key_technology = cert_utils.parse_csr__key_technology(csr_pem=csr_pem)
             self.assertEqual(
                 key_technology, self._csr_sets_alt[csr_set]["key_technology"]
             )
@@ -1096,7 +753,7 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
     def test__parse_key(self):
         """
         python -m unittest tests.test_unit.UnitTest_CertUtils.test__parse_key
-        python -m unittest tests.test_unit.UnitTest_CertUtils_fallback.test__parse_key
+        python -m unittest tests.test_unit.UnitTest_CertUtils.test__parse_key
 
         This is a debugging display function.
         The output is not guaranteed across installations.
@@ -1112,118 +769,61 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             # load the pem
             key_pem_filename = "unit_tests/private_keys/%s" % pkey_fname
 
-            key_pem_filepath = self._filepath_testfile(key_pem_filename)
             key_pem = self._filedata_testfile(key_pem_filename)
 
             # `cert_utils.parse_key`
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                rval = cert_utils.parse_key(
-                    key_pem=key_pem, key_pem_filepath=key_pem_filepath
-                )
-
-                self.assertEqual(
-                    rval["key_technology_basic"], self._pkey_sets[pkey_fname]["type"]
-                )
-
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.parse_key > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.parse_key > openssl fallback",
-                        logged.output,
-                    )
+            rval = cert_utils.parse_key(key_pem=key_pem)
+            self.assertEqual(
+                rval["key_technology_basic"], self._pkey_sets[pkey_fname]["type"]
+            )
 
         return
 
         for cert_set in sorted(self._cert_sets.keys()):
             key_filename = "unit_tests/cert_%s/privkey.pem" % cert_set
-            key_pem_filepath = self._filepath_testfile(key_filename)
             key_pem = self._filedata_testfile(key_filename)
 
             # `cert_utils.parse_key`
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                rval = cert_utils.parse_key(
-                    key_pem=key_pem, key_pem_filepath=key_pem_filepath
-                )
-                self.assertEqual(
-                    rval["key_technology"], self._cert_sets[cert_set]["key_technology"]
-                )
-                self.assertEqual(
-                    rval["key_technology_basic"],
-                    self._cert_sets[cert_set]["key_technology_basic"],
-                )
-                self.assertEqual(
-                    rval["modulus_md5"], self._cert_sets[cert_set]["pubkey_modulus_md5"]
-                )
-                self.assertEqual(
-                    rval["spki_sha256"], self._cert_sets[cert_set]["spki_sha256"]
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.parse_key > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.parse_key > openssl fallback",
-                        logged.output,
-                    )
+            rval = cert_utils.parse_key(key_pem=key_pem)
+            self.assertEqual(
+                rval["key_technology"], self._cert_sets[cert_set]["key_technology"]
+            )
+            self.assertEqual(
+                rval["key_technology_basic"],
+                self._cert_sets[cert_set]["key_technology_basic"],
+            )
+            self.assertEqual(
+                rval["modulus_md5"], self._cert_sets[cert_set]["pubkey_modulus_md5"]
+            )
+            self.assertEqual(
+                rval["spki_sha256"], self._cert_sets[cert_set]["spki_sha256"]
+            )
 
             # `cert_utils.parse_key__spki_sha256`
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                spki_sha256 = cert_utils.parse_key__spki_sha256(
-                    key_pem=key_pem, key_pem_filepath=key_pem_filepath
-                )
-                self.assertEqual(spki_sha256, self._cert_sets[cert_set]["spki_sha256"])
-                spki_sha256_b64 = cert_utils.parse_key__spki_sha256(
-                    key_pem=key_pem, key_pem_filepath=key_pem_filepath, as_b64=True
-                )
-                self.assertEqual(
-                    spki_sha256_b64, self._cert_sets[cert_set]["spki_sha256.b64"]
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.parse_key__spki_sha256 > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.parse_key__spki_sha256 > openssl fallback",
-                        logged.output,
-                    )
+            spki_sha256 = cert_utils.parse_key__spki_sha256(key_pem=key_pem)
+            self.assertEqual(spki_sha256, self._cert_sets[cert_set]["spki_sha256"])
+            spki_sha256_b64 = cert_utils.parse_key__spki_sha256(
+                key_pem=key_pem, as_b64=True
+            )
+            self.assertEqual(
+                spki_sha256_b64, self._cert_sets[cert_set]["spki_sha256.b64"]
+            )
 
             # `cert_utils.parse_key__technology_basic`
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                key_technology_basic = cert_utils.parse_key__technology_basic(
-                    key_pem=key_pem, key_pem_filepath=key_pem_filepath
-                )
-                self.assertEqual(
-                    key_technology_basic,
-                    self._cert_sets[cert_set]["key_technology_basic"],
-                )
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.parse_key__technology_basic > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.parse_key__technology_basic > openssl fallback",
-                        logged.output,
-                    )
+            key_technology_basic = cert_utils.parse_key__technology_basic(
+                key_pem=key_pem
+            )
+            self.assertEqual(
+                key_technology_basic,
+                self._cert_sets[cert_set]["key_technology_basic"],
+            )
 
         # this will test against EC+RSA
         for key_filename in sorted(KEY_SETS.keys()):
-            key_pem_filepath = self._filepath_testfile(key_filename)
             key_pem = self._filedata_testfile(key_filename)
 
             # `cert_utils.parse_key`
-            rval = cert_utils.parse_key(
-                key_pem=key_pem, key_pem_filepath=key_pem_filepath
-            )
+            rval = cert_utils.parse_key(key_pem=key_pem)
             self.assertEqual(
                 rval["key_technology"], KEY_SETS[key_filename]["key_technology"]
             )
@@ -1231,18 +831,16 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             self.assertEqual(rval["spki_sha256"], KEY_SETS[key_filename]["spki_sha256"])
 
             # `cert_utils.parse_key__spki_sha256`
-            spki_sha256 = cert_utils.parse_key__spki_sha256(
-                key_pem=key_pem, key_pem_filepath=key_pem_filepath
-            )
+            spki_sha256 = cert_utils.parse_key__spki_sha256(key_pem=key_pem)
             self.assertEqual(spki_sha256, KEY_SETS[key_filename]["spki_sha256"])
             spki_sha256_b64 = cert_utils.parse_key__spki_sha256(
-                key_pem=key_pem, key_pem_filepath=key_pem_filepath, as_b64=True
+                key_pem=key_pem, as_b64=True
             )
             self.assertEqual(spki_sha256_b64, KEY_SETS[key_filename]["spki_sha256.b64"])
 
             # `cert_utils.parse_key__technology_basic`
             key_technology_basic = cert_utils.parse_key__technology_basic(
-                key_pem=key_pem, key_pem_filepath=key_pem_filepath
+                key_pem=key_pem
             )
             self.assertEqual(
                 key_technology_basic, KEY_SETS[key_filename]["key_technology_basic"]
@@ -1256,26 +854,13 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             if not self._cert_sets[cert_set]["cert"]:
                 continue
             fullchain_filename = "unit_tests/cert_%s/fullchain.pem" % cert_set
-            fullchain_pem_filepath = self._filepath_testfile(fullchain_filename)
             fullchain_pem = self._filedata_testfile(fullchain_filename)
 
             cert_filename = "unit_tests/cert_%s/cert.pem" % cert_set
-            cert_pem_filepath = self._filepath_testfile(cert_filename)
             cert_pem = self._filedata_testfile(cert_filename)
 
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                _cert, _chain = cert_utils.cert_and_chain_from_fullchain(fullchain_pem)
-                self.assertEqual(_cert, cert_pem)
-                if self._fallback_global or self._fallback_cryptography:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.cert_and_chain_from_fullchain > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.cert_and_chain_from_fullchain > openssl fallback",
-                        logged.output,
-                    )
+            _cert, _chain = cert_utils.cert_and_chain_from_fullchain(fullchain_pem)
+            self.assertEqual(_cert, cert_pem)
 
     def test__analyze_chains(self):
         """
@@ -1324,55 +909,32 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
                 self.assertEqual(_cert, cert_pem)
                 self.assertEqual(_chain, test_pems[idx]["chain"])
 
-                with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                    _upstream_certs = cert_utils.decompose_chain(_chain)
-                    self.assertEqual(len(_upstream_certs), count_intermediates)
-
-                    _all_certs = cert_utils.decompose_chain(fullchain_pem)
-                    self.assertEqual(len(_all_certs), count_intermediates + 1)
-                    if self._fallback_global or self._fallback_cryptography:
-                        self.assertIn(
-                            "DEBUG:cert_utils:.decompose_chain > openssl fallback",
-                            logged.output,
-                        )
-                    else:
-                        self.assertNotIn(
-                            "DEBUG:cert_utils:.decompose_chain > openssl fallback",
-                            logged.output,
-                        )
+                _upstream_certs = cert_utils.decompose_chain(_chain)
+                self.assertEqual(len(_upstream_certs), count_intermediates)
+                _all_certs = cert_utils.decompose_chain(fullchain_pem)
+                self.assertEqual(len(_all_certs), count_intermediates + 1)
 
                 # `ensure_chain` can accept two types of data
                 root_pem = test_pems[idx]["root"]
-                with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                    self.assertTrue(
-                        cert_utils.ensure_chain(
-                            validation_time=datetime.datetime(
-                                2024, 1, 1, tzinfo=datetime.timezone.utc
-                            ),
-                            root_pem=root_pem,
-                            chain_pem=_chain,
-                            cert_pem=cert_pem,
-                        )
+                self.assertTrue(
+                    cert_utils.ensure_chain(
+                        validation_time=datetime.datetime(
+                            2024, 1, 1, tzinfo=datetime.timezone.utc
+                        ),
+                        root_pem=root_pem,
+                        chain_pem=_chain,
+                        cert_pem=cert_pem,
                     )
-                    self.assertTrue(
-                        cert_utils.ensure_chain(
-                            validation_time=datetime.datetime(
-                                2024, 1, 1, tzinfo=datetime.timezone.utc
-                            ),
-                            root_pem=root_pem,
-                            fullchain_pem=fullchain_pem,
-                        )
+                )
+                self.assertTrue(
+                    cert_utils.ensure_chain(
+                        validation_time=datetime.datetime(
+                            2024, 1, 1, tzinfo=datetime.timezone.utc
+                        ),
+                        root_pem=root_pem,
+                        fullchain_pem=fullchain_pem,
                     )
-                    if self._fallback_global or self._fallback_cryptography:
-                        self.assertIn(
-                            "DEBUG:cert_utils:.ensure_chain > openssl fallback",
-                            logged.output,
-                        )
-                    else:
-                        self.assertNotIn(
-                            "DEBUG:cert_utils:.ensure_chain > openssl fallback",
-                            logged.output,
-                        )
+                )
 
                 # `ensure_chain` will not accept user error
                 # fullchain error
@@ -1436,21 +998,10 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
                 # ENSURE THE CHAIN ORDER
                 # forward: YAY!
                 _all_certs = cert_utils.decompose_chain(fullchain_pem)
-                with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                    cert_utils.ensure_chain_order(_all_certs)
-                    if self._fallback_global or self._fallback_cryptography:
-                        self.assertIn(
-                            "DEBUG:cert_utils:.ensure_chain_order > openssl fallback",
-                            logged.output,
-                        )
-                    else:
-                        self.assertNotIn(
-                            "DEBUG:cert_utils:.ensure_chain_order > openssl fallback",
-                            logged.output,
-                        )
+                cert_utils.ensure_chain_order(_all_certs)
                 # reverse: nay :(
                 _all_certs_reversed = _all_certs[::-1]
-                with self.assertRaises(OpenSslError) as cm2:
+                with self.assertRaises(CertUtilsError) as cm2:
                     cert_utils.ensure_chain_order(_all_certs_reversed)
                 self.assertTrue(cm2.exception.args[0].startswith("could not verify:"))
 
@@ -1475,22 +1026,7 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             key_pem = self._filedata_testfile(key_pem_filepath)
 
             # convert
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                rval = cert_utils.convert_lejson_to_pem(key_jsons)
-            if (
-                self._fallback_global
-                or self._fallback_cryptography
-                or self._fallback_josepy
-            ):
-                self.assertIn(
-                    "DEBUG:cert_utils:.convert_lejson_to_pem > openssl fallback",
-                    logged.output,
-                )
-            else:
-                self.assertNotIn(
-                    "DEBUG:cert_utils:.convert_lejson_to_pem > openssl fallback",
-                    logged.output,
-                )
+            rval = cert_utils.convert_lejson_to_pem(key_jsons)
 
             # compare
             self.assertEqual(rval, key_pem)
@@ -1512,20 +1048,7 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             if key_type != "ML-DSA":
                 continue
 
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                rval = cert_utils.account_key__parse(
-                    key_pem=key_pem, key_pem_filepath=key_pem_filepath
-                )
-                if self._fallback_global or self._fallback_josepy:
-                    self.assertIn(
-                        "DEBUG:cert_utils:.account_key__parse > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.account_key__parse > openssl fallback",
-                        logged.output,
-                    )
+            rval = cert_utils.account_key__parse(key_pem=key_pem)
 
     def test__account_key__sign(self):
         """
@@ -1548,51 +1071,28 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             signature_expected_joseb64 = self._pkey_sets[pkey_fname]["signature.test"][
                 "signature.joseb64"
             ]
-            with self.assertLogs("cert_utils", level="DEBUG") as logged:
-                signed_raw = cert_utils.account_key__sign(
-                    signature_input, key_pem=key_pem, key_pem_filepath=key_pem_filepath
-                )
-                signed_joseb64 = cert_utils.jose_b64(signed_raw)
-                if key_type == "RSA":
-                    # RSA is deterministic, the hardcoded signature will not change
-                    self.assertEqual(signed_joseb64, signature_expected_joseb64)
-
-                elif key_type in ("EC", "ML-DSA"):
-                    # EC/ML-DSA signing is non-deterministic, it changes on invocations
-                    # so, verify the cached signature to ensure the test concept
-                    signature_expected_raw = bytes.fromhex(signature_expected_raw_hex)
-                    cert_utils.account_key__verify(
-                        signature_expected_raw,
-                        signature_input,
-                        key_pem=key_pem,
-                        key_pem_filepath=key_pem_filepath,
-                    )
-
-                else:
-                    raise ValueError(f"unknown keytype: {key_type}")
-
-                # for both RSA and EC, verity the newly signed raw against the input
+            signed_raw = cert_utils.account_key__sign(signature_input, key_pem=key_pem)
+            signed_joseb64 = cert_utils.jose_b64(signed_raw)
+            if key_type == "RSA":
+                # RSA is deterministic, the hardcoded signature will not change
+                self.assertEqual(signed_joseb64, signature_expected_joseb64)
+            elif key_type in ("EC", "ML-DSA"):
+                # EC/ML-DSA signing is non-deterministic, it changes on invocations
+                # so, verify the cached signature to ensure the test concept
+                signature_expected_raw = bytes.fromhex(signature_expected_raw_hex)
                 cert_utils.account_key__verify(
-                    signed_raw,
+                    signature_expected_raw,
                     signature_input,
                     key_pem=key_pem,
-                    key_pem_filepath=key_pem_filepath,
                 )
-
-                if (
-                    self._fallback_global
-                    or self._fallback_cryptography
-                    or self._fallback_josepy
-                ):
-                    self.assertIn(
-                        "DEBUG:cert_utils:.account_key__sign > openssl fallback",
-                        logged.output,
-                    )
-                else:
-                    self.assertNotIn(
-                        "DEBUG:cert_utils:.account_key__sign > openssl fallback",
-                        logged.output,
-                    )
+            else:
+                raise ValueError(f"unknown keytype: {key_type}")
+            # for both RSA and EC, verity the newly signed raw against the input
+            cert_utils.account_key__verify(
+                signed_raw,
+                signature_input,
+                key_pem=key_pem,
+            )
 
     def test__new_account_key(self):
         """
@@ -1610,7 +1110,6 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             )
             if _combo[0] == model.KeyTechnologyEnum.RSA:
                 # crypto: -----BEGIN PRIVATE KEY-----
-                # openssl fallback: -----BEGIN RSA PRIVATE KEY-----
                 self.assertIn(
                     key_pem.split("\n")[0],
                     (
@@ -1641,7 +1140,6 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
             )
             if _combo[0] == model.KeyTechnologyEnum.RSA:
                 # crypto: -----BEGIN PRIVATE KEY-----
-                # openssl fallback: -----BEGIN RSA PRIVATE KEY-----
                 self.assertIn(
                     key_pem.split("\n")[0],
                     (
@@ -1661,19 +1159,8 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
         python -m unittest tests.test_unit.UnitTest_CertUtils.test_new_key_ec
         """
         # test no bits
-        with self.assertLogs("cert_utils", level="DEBUG") as logged:
-            key_pem = cert_utils.new_key_ec()
-            self.assertIn("-----BEGIN EC PRIVATE KEY-----", key_pem)
-            if self._fallback_global or self._fallback_cryptography:
-                self.assertIn(
-                    "DEBUG:cert_utils:.new_key_ec > openssl fallback",
-                    logged.output,
-                )
-            else:
-                self.assertNotIn(
-                    "DEBUG:cert_utils:.new_key_ec > openssl fallback",
-                    logged.output,
-                )
+        key_pem = cert_utils.new_key_ec()
+        self.assertIn("-----BEGIN EC PRIVATE KEY-----", key_pem)
 
         # test valid bits
         key_pem = cert_utils.new_key_ec(curve="P-256")
@@ -1694,19 +1181,8 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
         python -m unittest tests.test_unit.UnitTest_CertUtils.test_new_key_mldsa
         """
         # test no bits
-        with self.assertLogs("cert_utils", level="DEBUG") as logged:
-            key_pem = cert_utils.new_key_mldsa()
-            self.assertIn("-----BEGIN PRIVATE KEY-----", key_pem)
-            if self._fallback_global or self._fallback_cryptography:
-                self.assertIn(
-                    "DEBUG:cert_utils:.new_key_mldsa > openssl fallback",
-                    logged.output,
-                )
-            else:
-                self.assertNotIn(
-                    "DEBUG:cert_utils:.new_key_mldsa > openssl fallback",
-                    logged.output,
-                )
+        key_pem = cert_utils.new_key_mldsa()
+        self.assertIn("-----BEGIN PRIVATE KEY-----", key_pem)
 
         # test valid bits
         key_pem = cert_utils.new_key_mldsa(variant=44)
@@ -1729,7 +1205,6 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
 
         def _key_compliance(key_pem: str):
             # crypto: -----BEGIN PRIVATE KEY-----
-            # openssl fallback: -----BEGIN RSA PRIVATE KEY-----
             self.assertIn(
                 key_pem.split("\n")[0],
                 (
@@ -1738,19 +1213,8 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
                 ),
             )
 
-        with self.assertLogs("cert_utils", level="DEBUG") as logged:
-            key_pem = cert_utils.new_key_rsa()
-            _key_compliance(key_pem)
-            if self._fallback_global or self._fallback_cryptography:
-                self.assertIn(
-                    "DEBUG:cert_utils:.new_key_rsa > openssl fallback",
-                    logged.output,
-                )
-            else:
-                self.assertNotIn(
-                    "DEBUG:cert_utils:.new_key_rsa > openssl fallback",
-                    logged.output,
-                )
+        key_pem = cert_utils.new_key_rsa()
+        _key_compliance(key_pem)
 
         # test valid bits
         key_pem = cert_utils.new_key_rsa(bits=2048)
@@ -1771,23 +1235,12 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
     def test_convert_pkcs7_to_pems(self):
         """
         python -m unittest tests.test_unit.UnitTest_CertUtils.test_convert_pkcs7_to_pems
-        python -m unittest tests.test_unit.UnitTest_CertUtils_fallback.test_convert_pkcs7_to_pems
+        python -m unittest tests.test_unit.UnitTest_CertUtils.test_convert_pkcs7_to_pems
         """
         fname_pkcs7 = "letsencrypt-certs/deprecated/trustid-x3-root.p7c"
         fpath_pkcs7 = self._filepath_testfile(fname_pkcs7)
         fdata_pkcs7 = self._filedata_testfile_binary(fname_pkcs7)
-        with self.assertLogs("cert_utils", level="DEBUG") as logged:
-            pkcs7_pems = cert_utils.convert_pkcs7_to_pems(fdata_pkcs7)
-            if self._fallback_global or self._fallback_cryptography:
-                self.assertIn(
-                    "DEBUG:cert_utils:.convert_pkcs7_to_pems > openssl fallback",
-                    logged.output,
-                )
-            else:
-                self.assertNotIn(
-                    "DEBUG:cert_utils:.convert_pkcs7_to_pems > openssl fallback",
-                    logged.output,
-                )
+        pkcs7_pems = cert_utils.convert_pkcs7_to_pems(fdata_pkcs7)
 
         fname_pem = "letsencrypt-certs/deprecated/trustid-x3-root.pem"
         fpath_pem = self._filedata_testfile(fname_pem)
@@ -1799,7 +1252,7 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
     def test_convert_pkix_to_pem(self):
         """
         python -m unittest tests.test_unit.UnitTest_CertUtils.test_convert_pkix_to_pem
-        python -m unittest tests.test_unit.UnitTest_CertUtils_fallback.test_convert_pkix_to_pem
+        python -m unittest tests.test_unit.UnitTest_CertUtils.test_convert_pkix_to_pem
         """
         fname_pkix = "letsencrypt-certs/isrgrootx1.pkix"
         fpath_pkix = self._filepath_testfile(fname_pkix)
@@ -1816,7 +1269,7 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
     def test_ari_construct_identifier(self):
         """
         python -m unittest tests.test_unit.UnitTest_CertUtils.test_ari_construct_identifier
-        python -m unittest tests.test_unit.UnitTest_CertUtils_fallback.test_ari_construct_identifier
+        python -m unittest tests.test_unit.UnitTest_CertUtils.test_ari_construct_identifier
         """
 
         fname_pem = "draft-acme-ari/appendix_a-cert.pem"
@@ -1852,7 +1305,7 @@ class UnitTest_CertUtils(unittest.TestCase, _Mixin_fallback_possible, _Mixin_fil
         self.assertEqual(the_exception.args[0], "akid: not found")
 
 
-class UnitTest_OpenSSL(unittest.TestCase, _Mixin_fallback_possible, _Mixin_filedata):
+class UnitTest_OpenSSL(unittest.TestCase, _Mixin_filedata):
     """python -m unittest tests.test_unit.UnitTest_OpenSSL"""
 
     def test_modulus_PrivateKey(self):
@@ -1862,15 +1315,10 @@ class UnitTest_OpenSSL(unittest.TestCase, _Mixin_fallback_possible, _Mixin_filed
         for pkey_set_id, set_data in sorted(TEST_FILES["PrivateKey"].items()):
             key_pem_filepath = self._filepath_testfile(set_data["file"])
             key_pem = self._filedata_testfile(key_pem_filepath)
-            _computed_modulus_md5 = cert_utils.modulus_md5_key(
-                key_pem=key_pem,
-                key_pem_filepath=key_pem_filepath,
-            )
+            _computed_modulus_md5 = cert_utils.modulus_md5_key(key_pem=key_pem)
             _expected_modulus_md5 = set_data["key_pem_modulus_md5"]
             assert _computed_modulus_md5 == _expected_modulus_md5
-            _computed_md5 = cert_utils.utils.md5_text(
-                self._filedata_testfile(key_pem_filepath)
-            )
+            _computed_md5 = cert_utils.utils.md5_text(key_pem)
             _expected_md5 = set_data["key_pem_md5"]
             assert _computed_md5 == _expected_md5
 
@@ -1878,69 +1326,9 @@ class UnitTest_OpenSSL(unittest.TestCase, _Mixin_fallback_possible, _Mixin_filed
         for key_filename in sorted(KEY_SETS.keys()):
             key_pem_filepath = self._filepath_testfile(key_filename)
             key_pem = self._filedata_testfile(key_filename)
-            _computed_modulus_md5 = cert_utils.modulus_md5_key(
-                key_pem=key_pem, key_pem_filepath=key_pem_filepath
-            )
+            _computed_modulus_md5 = cert_utils.modulus_md5_key(key_pem=key_pem)
             _expected_modulus_md5 = KEY_SETS[key_filename]["modulus_md5"]
             assert _computed_modulus_md5 == _expected_modulus_md5
-
-
-class UnitTest_CertUtils_fallback(_MixinNoCrypto_Global, UnitTest_CertUtils):
-    """python -m unittest tests.test_unit.UnitTest_CertUtils_fallback"""
-
-    pass
-
-
-@unittest.skipUnless(EXTENDED_TESTS, "Extended tests disabled")
-class UnitTest_CertUtils_fallback_missing_cryptography(
-    _Mixin_Missing_cryptography, UnitTest_CertUtils
-):
-    """python -m unittest tests.test_unit.UnitTest_CertUtils_fallback_missing_cryptography"""
-
-    pass
-
-
-@unittest.skipUnless(EXTENDED_TESTS, "Extended tests disabled")
-class UnitTest_CertUtils_fallback_missing_josepy(
-    _Mixin_Missing_josepy, UnitTest_CertUtils
-):
-    """python -m unittest tests.test_unit.UnitTest_CertUtils_fallback_missing_josepy"""
-
-    pass
-
-
-class UnitTest_OpenSSL_fallback(_MixinNoCrypto_Global, UnitTest_OpenSSL):
-    """python -m unittest tests.test_unit.UnitTest_OpenSSL_fallback"""
-
-    pass
-
-
-class UnitTest_api(unittest.TestCase):
-    """python -m unittest tests.test_unit.UnitTest_api"""
-
-    def test_check_openssl_version(self):
-        """
-        python -m unittest tests.test_unit.UnitTest_api.test_check_openssl_version
-
-        # this is not set until used, but we can't trust the execution order
-        import cert_utils
-        _original = cert_utils.core.openssl_version
-        self.assertIsNone(_original)
-        """
-        # invoking `check` will return the new version
-        active = cert_utils.check_openssl_version()
-        # first invocation should set the value
-        self.assertEqual(active, cert_utils.core.openssl_version)
-
-        # let's try to replace it
-        cert_utils.core.openssl_version = [0]
-        self.assertEqual(
-            [0],
-            cert_utils.core.openssl_version,
-        )
-        new = cert_utils.check_openssl_version(replace=True)
-        self.assertEqual(active, new)
-        self.assertEqual(new, cert_utils.core.openssl_version)
 
 
 class _UnitTest_utils__CORE(unittest.TestCase):

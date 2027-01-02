@@ -7,8 +7,19 @@ class CertUtilsError(Exception):
     pass
 
 
-class ToDo(CertUtilsError):
-    # raised when this is something for us to do
+class CertUtilsError_CsrGeneration(CertUtilsError):
+    pass
+
+
+class CertUtilsError_InvalidKey(CertUtilsError):
+    pass
+
+
+class CertUtilsError_InvalidCSR(CertUtilsError):
+    pass
+
+
+class CertUtilsError_InvalidCertificate(CertUtilsError):
     pass
 
 
@@ -16,39 +27,6 @@ class CryptographyError(CertUtilsError):
     pass
 
 
-class OpenSslError(CertUtilsError):
-    pass
-
-
-class OpenSslError_CsrGeneration(OpenSslError):
-    pass
-
-
-class OpenSslError_InvalidSignature(OpenSslError):
-    """OpenSSL could not verify the supplied message/signature pair."""
-
-    pass
-
-
-class OpenSslError_InvalidKey(OpenSslError):
-    pass
-
-
-class OpenSslError_InvalidCSR(OpenSslError):
-    pass
-
-
-class OpenSslError_InvalidCertificate(OpenSslError):
-    pass
-
-
-class OpenSslError_VersionTooLow(OpenSslError):
-    pass
-
-
-class FallbackError(Exception):
-    pass
-
-
-class FallbackError_FilepathRequired(FallbackError):
+class ToDo(CertUtilsError):
+    # raised when this is something for us to do
     pass
