@@ -10,12 +10,20 @@ LetsEncrypt CA.
 This library was originally developed as a toolkit for bugfixing and
 troubleshooting large ACME installations.
 
-**cert_utils** will attempt to process operations with Python via the modern
+As of version 2.0.0, **cert_utils** exclusively uses the modern
 [Cryptography](https://cryptography.io/en/latest/) package when possible.
-If the required Python libraries are not installed, it will fallback to using
-OpenSSL commandline via subprocesses.  **cert_utils** does a bit of work to
+
+Previously, if the required Python libraries were not installed, it would fallback to
+using OpenSSL commandline via subprocesses. **cert_utils** did a bit of work to
 standardize certificate operations across versions of Python and OpenSSL that
-do not share the same inputs, outputs or invocations.
+do not share the same inputs, outputs or invocations. The fallback mode was removed in
+version 2.0.0, because modern TLS is migrating to post-quantum technologies that are
+unsupported in earlier OpenSSL versions.  If you can install OpenSSL 3.x or higher,
+you can install Cryptography.  When this project was started, it solved the issue of
+"Cryptography is not available" on all machines - but OpenSSL was available. Today,
+Cryptography is readily available via Wheels - and the TLS ecosystem is moving towards
+requiring features in OpenSSL 3.5.  This means the fallback is no longer necessary, and
+the fallback could use an incompatible OpenSSL 1.x series.
 
 **cert_utils** was formerly part of the
 **[peter_sslers](https://github.com/aptise/peter_sslers)** ACME Client and
@@ -26,16 +34,6 @@ Instead, it offers a simplified API to invoke other libraries and extract data
 from Certificates.  It was designed for developers and system administrators to
 more easily use the various libraries to accomplish specific tasks on the
 commandline or as part of other projects.
-
-!!!IMPORTANT!!!
-
-OpenSSL Fallback and Python 3.9 are deprecated and will be removed in the 2.0
-release.  When this project was started, it solved the issue of "Cryptography is not
-available" on all machines - but OpenSSL was available. Today, Cryptography is
-readily available via Wheels - and the TLS ecosystem is moving towards requiring
-features in OpenSSL 3.5.  This means the fallback is no longer necessary, and the
-fallback could result in an OpenSSL 1.x series install.
-
 
 
 ## Certificate inspection with `cert_info`
@@ -190,12 +188,10 @@ to deploy on a wide variety of production servers that did not share common
 Python and OpenSSL installations.  Earlier versions of the library
 (within peter_sslers) supported both Python2.7 and Python3, as it was common to
 encounter a machine that did not have Python3 installed.  Although it is still
-common to find these machines, Python2.7 was dropped to take advantage of
-typing.  Depending on the version of OpenSSL installed on a system,
-**cert_utils** will invoke the binary or regex the output to bridge support
+common to find these machines for several years, Python2.7 was dropped to take advantage
+of typing.  Depending on the version of OpenSSL installed on a system, legacy versions of
+**cert_utils** would invoke the binary or regex the output to bridge support
 through a unified interface.
-
-Historical implementation notes: [OpenSSL reference](docs/openssl-reference.md).
 
 HTTP timeouts
 -------------

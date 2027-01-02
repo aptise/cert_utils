@@ -1,4 +1,4 @@
-"""Cross-backend signature tests: OpenSSL calls always use psutil.Popen."""
+"""Account key tests."""
 
 from typing import TYPE_CHECKING
 from typing import Union

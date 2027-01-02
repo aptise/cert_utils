@@ -175,7 +175,7 @@ def test_file_processing(tmp_path, endpoint, capsys):
             with patch.object(cert_info, "issuer_to_endpoint", return_value=endpoint):
                 with patch.object(cert_info, "ari_query") as query:
                     cert_info.process_filepath(str(path), check_ari=True)
-    parse.assert_called_once_with(cert_pem="pem", cert_pem_filepath=str(path))
+    parse.assert_called_once_with(cert_pem="pem")
     assert query.call_count == bool(endpoint)
     assert "ARI ID: id" in capsys.readouterr().out
     with pytest.raises(ValueError, match="invalid filepath"):

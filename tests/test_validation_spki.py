@@ -2,13 +2,15 @@
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict
+from typing import Dict
 
 import pytest
 
 import cert_utils
-from cert_utils import conditionals
-from cert_utils.errors import OpenSslError_InvalidCertificate, OpenSslError_InvalidCSR
+from cert_utils.errors import (
+    CertUtilsError_InvalidCertificate,
+    CertUtilsError_InvalidCSR,
+)
 
 
 @pytest.fixture(scope="module")
@@ -62,28 +64,20 @@ def objects() -> Dict[str, Dict[str, str]]:
     return result
 
 
-@pytest.mark.parametrize("fallback", [False, True])
 @pytest.mark.parametrize("technology", ["RSA", "EC"])
 def test_spki_relationships(
     objects: Dict[str, Dict[str, str]],
     technology: str,
-    fallback: bool,
-    tmp_path: Path,
-    monkeypatch: Any,
 ) -> None:
-    """Key, CSR and issued certificate agree; unrelated keys differ on both backends."""
-    if fallback:
-        monkeypatch.setattr(conditionals, "cryptography", False)
+    """Key, CSR and issued certificate agree; unrelated keys differ."""
     data = objects[technology]
     digests: Dict[str, str] = {}
     for kind in ("key", "csr", "cert", "other"):
-        path = tmp_path / (kind + ".pem")
-        path.write_text(data[kind])
         function = getattr(
             cert_utils,
             "parse_" + ("key" if kind == "other" else kind) + "__spki_sha256",
         )
-        digests[kind] = function(data[kind], str(path), as_b64=False)
+        digests[kind] = function(data[kind], as_b64=False)
     assert digests["key"] == digests["csr"] == digests["cert"]
     assert digests["other"] != digests["key"]
     parsed = cert_utils.parse_key(data["key"])
@@ -92,14 +86,8 @@ def test_spki_relationships(
         assert parsed["modulus_md5"] is not None
     else:
         assert parsed["modulus_md5"] is None
-    # Compare each backend with the native implementation as well.
-    monkeypatch.undo()
-    assert digests["key"] == cert_utils.parse_key__spki_sha256(
-        data["key"], as_b64=False
-    )
 
 
-@pytest.mark.parametrize("fallback", [False, True])
 @pytest.mark.parametrize("kind", ["cert", "csr"])
 @pytest.mark.parametrize(
     "payload_kind",
@@ -107,15 +95,10 @@ def test_spki_relationships(
 )
 def test_bad_payloads(
     objects: Dict[str, Dict[str, str]],
-    fallback: bool,
     kind: str,
     payload_kind: str,
-    tmp_path: Path,
-    monkeypatch: Any,
 ) -> None:
     """Malformed and wrong-object PEM inputs must fail rather than validate."""
-    if fallback:
-        monkeypatch.setattr(conditionals, "cryptography", False)
     data = objects["RSA"]
     label = "CERTIFICATE" if kind == "cert" else "CERTIFICATE REQUEST"
     payload = {
@@ -127,19 +110,16 @@ def test_bad_payloads(
         "wrong-object": data["csr" if kind == "cert" else "cert"],
         "private-key": data["key"],
     }[payload_kind]
-    path = tmp_path / "bad.pem"
-    path.write_text(payload)
     error = (
-        OpenSslError_InvalidCertificate if kind == "cert" else OpenSslError_InvalidCSR
+        CertUtilsError_InvalidCertificate
+        if kind == "cert"
+        else CertUtilsError_InvalidCSR
     )
     with pytest.raises((error, ValueError)):
-        getattr(cert_utils, "validate_" + kind)(payload, str(path))
+        getattr(cert_utils, "validate_" + kind)(payload)
 
 
-@pytest.mark.parametrize("fallback", [False, True])
-def test_invalid_csr_signature(
-    objects: Dict[str, Dict[str, str]], fallback: bool, tmp_path: Path, monkeypatch: Any
-) -> None:
+def test_invalid_csr_signature(objects: Dict[str, Dict[str, str]]) -> None:
     """A parseable CSR with an altered signature must fail signature validation."""
     import base64
 
@@ -151,9 +131,5 @@ def test_invalid_csr_signature(
         + base64.encodebytes(bytes(der)).decode()
         + "-----END CERTIFICATE REQUEST-----\n"
     )
-    path = tmp_path / "bad-signature.pem"
-    path.write_text(payload)
-    if fallback:
-        monkeypatch.setattr(conditionals, "cryptography", False)
-    with pytest.raises(OpenSslError_InvalidCSR):
-        cert_utils.validate_csr(payload, str(path))
+    with pytest.raises(CertUtilsError_InvalidCSR):
+        cert_utils.validate_csr(payload)

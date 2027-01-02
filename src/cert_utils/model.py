@@ -23,7 +23,6 @@ class AccountKeyData(object):
     """
 
     key_pem: str
-    key_pem_filepath: Optional[str]
     jwk: Dict[str, str]
     thumbprint: str
     alg: str
@@ -31,18 +30,14 @@ class AccountKeyData(object):
     def __init__(
         self,
         key_pem: str,
-        key_pem_filepath: Optional[str] = None,
     ) -> None:
         """
         :param key_pem: (required) A PEM encoded RSA key
-        :param key_pem_filepath: (optional) The filepath of a PEM encoded RSA key
         """
         self.key_pem = key_pem
-        self.key_pem_filepath = key_pem_filepath
 
         _jwk, _thumbprint, _alg = core.account_key__parse(
             key_pem=key_pem,
-            key_pem_filepath=key_pem_filepath,
         )
         self.jwk = _jwk
         self.thumbprint = _thumbprint

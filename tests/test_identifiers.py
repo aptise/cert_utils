@@ -1,4 +1,4 @@
-"""Typed SAN extraction agrees across native and OpenSSL backends."""
+"""Typed SAN extraction for certificates and CSRs."""
 
 import datetime
 import ipaddress
@@ -11,7 +11,6 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 import pytest
 
-from cert_utils import conditionals
 from cert_utils.identifiers import parse_cert_identifiers
 from cert_utils.identifiers import parse_csr_identifiers
 
@@ -54,14 +53,9 @@ def mixed_pems() -> Tuple[str, str]:
     )
 
 
-@pytest.mark.parametrize("fallback", [False, True])
 def test_typed_sans_preserve_ip_kind_and_ignore_non_san_cn(
     mixed_pems: Tuple[str, str],
-    monkeypatch: pytest.MonkeyPatch,
-    fallback: bool,
 ) -> None:
-    if fallback:
-        monkeypatch.setattr(conditionals, "cryptography", None)
     expected = [
         {"type": "dns", "value": "example.com"},
         {"type": "ip", "value": "10.0.0.1"},
@@ -71,11 +65,7 @@ def test_typed_sans_preserve_ip_kind_and_ignore_non_san_cn(
     assert parse_csr_identifiers(mixed_pems[1]) == expected
 
 
-@pytest.mark.parametrize("fallback", [False, True])
-def test_ip_looking_dns_san_is_not_reclassified(
-    monkeypatch: pytest.MonkeyPatch,
-    fallback: bool,
-) -> None:
+def test_ip_looking_dns_san_is_not_reclassified() -> None:
     key = ec.generate_private_key(ec.SECP256R1())
     csr = (
         x509.CertificateSigningRequestBuilder()
@@ -85,15 +75,10 @@ def test_ip_looking_dns_san_is_not_reclassified(
         .public_bytes(serialization.Encoding.PEM)
         .decode()
     )
-    if fallback:
-        monkeypatch.setattr(conditionals, "cryptography", None)
     assert parse_csr_identifiers(csr) == [{"type": "dns", "value": "192.0.2.1"}]
 
 
-@pytest.mark.parametrize("fallback", [False, True])
-def test_legacy_cn_fallback_only_when_san_is_absent(
-    monkeypatch: pytest.MonkeyPatch, fallback: bool
-) -> None:
+def test_legacy_cn_fallback_only_when_san_is_absent() -> None:
     key = ec.generate_private_key(ec.SECP256R1())
     csr = (
         x509.CertificateSigningRequestBuilder()
@@ -104,17 +89,12 @@ def test_legacy_cn_fallback_only_when_san_is_absent(
         .public_bytes(serialization.Encoding.PEM)
         .decode()
     )
-    if fallback:
-        monkeypatch.setattr(conditionals, "cryptography", None)
     assert parse_csr_identifiers(csr) == [
         {"type": "dns", "value": "legacy.example.com"}
     ]
 
 
-@pytest.mark.parametrize("fallback", [False, True])
-def test_non_cn_subject_fields_cannot_supply_a_dns_identity(
-    monkeypatch: pytest.MonkeyPatch, fallback: bool
-) -> None:
+def test_non_cn_subject_fields_cannot_supply_a_dns_identity() -> None:
     key = ec.generate_private_key(ec.SECP256R1())
     csr = (
         x509.CertificateSigningRequestBuilder()
@@ -131,6 +111,4 @@ def test_non_cn_subject_fields_cannot_supply_a_dns_identity(
         .public_bytes(serialization.Encoding.PEM)
         .decode()
     )
-    if fallback:
-        monkeypatch.setattr(conditionals, "cryptography", None)
     assert parse_csr_identifiers(csr) == []

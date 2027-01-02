@@ -247,7 +247,7 @@ def process_filepath(
     with open(filepath, "r") as _file:
         cert_pem = _file.read()
 
-    cert_data = cert_utils.parse_cert(cert_pem=cert_pem, cert_pem_filepath=filepath)
+    cert_data = cert_utils.parse_cert(cert_pem=cert_pem)
     print("=-" * 40)
     print("Cert Data:")
     pprint.pprint(cert_data)
